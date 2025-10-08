@@ -1,0 +1,670 @@
+"""
+Terminal user interface using Textual.
+
+This module provides the main TUI application for chatting with AI characters.
+It displays the chat history, input field, and handles user interactions.
+
+Classes:
+    ChatApp: Main Textual application
+"""
+
+from pathlib import Path
+from typing import Optional
+from textual.app import App, ComposeResult
+from textual.containers import Container, Vertical, Horizontal
+from textual.widgets import Header, Footer, Static, Input
+from textual.binding import Binding
+from textual import events
+
+from tavern_cli.models.character import CharacterCard
+from tavern_cli.models.message import Message, ChatMetadata
+from tavern_cli.models.lorebook import WorldInfoBook
+from tavern_cli.storage import chats, config, lorebooks
+from tavern_cli.api.base import APIError, APIProvider
+from tavern_cli.api.factory import create_provider
+from tavern_cli.prompt.builder import PromptBuilder
+from tavern_cli.ui.widgets import ChatDisplay, StatusBar
+from tavern_cli.ui.help_screen import HelpScreen
+from tavern_cli.utils.commands import CommandRegistry, CommandContext
+from tavern_cli.utils.tokenizers import count_messages_tokens, estimate_token_limit
+
+
+class ChatApp(App):
+    """
+    Main chat application using Textual.
+
+    This is the primary TUI for Tav. It displays the chat history,
+    accepts user input, and streams AI responses in real-time.
+
+    Attributes:
+        character: CharacterCard instance for the current chat
+        chat_file_path: Path to the JSONL chat file
+        messages: List of Message objects (chat history)
+        metadata: ChatMetadata for the current chat
+        settings: Application settings
+        api_provider: OpenAI API provider instance
+        prompt_builder: PromptBuilder for assembling prompts
+        is_generating: Flag indicating if AI is currently responding
+
+    Bindings:
+        ctrl+c: Quit the application
+        ctrl+r: Regenerate last AI response
+        enter: Send message (when in input field)
+    """
+
+    CSS = """
+    #chat-display {
+        height: 1fr;
+        border: solid $accent;
+    }
+
+    #input-container {
+        height: auto;
+        padding: 1;
+    }
+
+    #message-input {
+        width: 1fr;
+    }
+
+    #status-bar {
+        background: $panel;
+        color: $text;
+        padding: 0 1;
+        height: 1;
+    }
+    """
+
+    BINDINGS = [
+        Binding("ctrl+c", "quit", "Quit"),
+        Binding("ctrl+r", "regenerate", "Regenerate", show=False),
+        Binding("left", "previous_swipe", "Previous Swipe", show=False),
+        Binding("right", "next_swipe", "Next Swipe", show=False),
+        Binding("ctrl+n", "new_swipe", "New Swipe", show=False),
+        Binding("f1", "help", "Help", show=True),
+    ]
+
+    def __init__(
+        self,
+        character: CharacterCard,
+        chat_file_path: Path,
+        metadata: Optional[ChatMetadata] = None,
+        initial_messages: Optional[list[Message]] = None
+    ):
+        """
+        Initialize the chat application.
+
+        Args:
+            character: CharacterCard for this chat
+            chat_file_path: Path to the JSONL chat file
+            metadata: Optional ChatMetadata (created if None)
+            initial_messages: Optional list of existing messages
+        """
+        super().__init__()
+
+        self.character = character
+        self.chat_file_path = chat_file_path
+        self.messages = initial_messages or []
+        self.is_generating = False
+
+        # Load settings
+        self.settings = config.load_settings()
+
+        # Create metadata if not provided
+        if metadata is None:
+            self.metadata = ChatMetadata.create_new(
+                self.settings.user_name,
+                character.data.name
+            )
+        else:
+            self.metadata = metadata
+
+        # Initialize API provider using factory
+        self.api_provider = self._create_provider()
+
+        # Initialize command registry
+        self.command_registry = CommandRegistry()
+
+        # Load embedded lorebook from character if available
+        self.lorebook = lorebooks.load_embedded_lorebook(character)
+
+        # Initialize prompt builder with lorebook
+        self.prompt_builder = PromptBuilder(
+            character,
+            self.settings.user_name,
+            self.lorebook
+        )
+
+    def _create_provider(self) -> APIProvider:
+        """
+        Create API provider from settings.
+
+        Returns:
+            Configured APIProvider instance
+
+        Raises:
+            ValueError: If provider config is invalid
+        """
+        api_key = self.settings.api.get_api_key()
+        if not api_key and self.settings.api.provider != "compatible":
+            raise ValueError(
+                f"No API key configured for {self.settings.api.provider}. "
+                f"Set the appropriate environment variable or configure in settings.yaml"
+            )
+
+        return create_provider(self.settings.api, self.settings.generation)
+
+    def compose(self) -> ComposeResult:
+        """
+        Create the UI layout.
+
+        Returns:
+            Generator yielding UI components
+        """
+        yield Header()
+
+        # Status bar with real-time token tracking
+        token_limit = estimate_token_limit(self.settings.api.model)
+        yield StatusBar(
+            provider=self.api_provider.name,
+            model=self.settings.api.model,
+            tokens_max=token_limit,
+            show_time=True
+        )
+
+        # Chat display area
+        yield ChatDisplay(id="chat-display")
+
+        # Input area
+        with Container(id="input-container"):
+            yield Input(
+                placeholder="Type your message and press Enter...",
+                id="message-input"
+            )
+
+        yield Footer()
+
+    async def on_mount(self) -> None:
+        """
+        Called when the app is mounted.
+
+        Displays existing chat history or shows the character's first message
+        if this is a new chat.
+        """
+        chat_display = self.query_one("#chat-display", ChatDisplay)
+
+        # Display existing messages
+        if self.messages:
+            # Set all messages in the ChatDisplay
+            chat_display.messages = self.messages.copy()
+            chat_display.refresh_display()
+        else:
+            # New chat - show first message
+            first_message_text = self.prompt_builder.build_first_message()
+
+            # Create and save first message
+            first_message = Message.create_character_message(
+                self.character.data.name,
+                first_message_text,
+                {"api": self.settings.api.provider, "model": self.settings.api.model}
+            )
+
+            self.messages.append(first_message)
+            chat_display.add_message(first_message)
+
+            # Save to file
+            await self._save_current_state()
+
+        # Update status bar with swipe info and tokens
+        self._update_status_bar()
+        self._update_token_count()
+
+        # Focus the input field
+        message_input = self.query_one("#message-input", Input)
+        message_input.focus()
+
+    async def on_input_submitted(self, event: Input.Submitted) -> None:
+        """
+        Handle user submitting a message.
+
+        Args:
+            event: Input submission event
+        """
+        # Don't process if currently generating
+        if self.is_generating:
+            return
+
+        # Get the input widget
+        message_input = self.query_one("#message-input", Input)
+
+        # Get message text
+        user_text = event.value.strip()
+
+        # Ignore empty messages
+        if not user_text:
+            return
+
+        # Clear input field
+        message_input.value = ""
+
+        # Check if this is a slash command
+        if user_text.startswith('/'):
+            await self._handle_command(user_text)
+            return
+
+        # Create user message
+        user_message = Message.create_user_message(
+            self.settings.user_name,
+            user_text
+        )
+
+        # Add to history and display
+        self.messages.append(user_message)
+
+        chat_display = self.query_one("#chat-display", ChatDisplay)
+        chat_display.add_message(user_message)
+
+        # Save user message
+        await chats.save_message(self.chat_file_path, user_message)
+
+        # Generate AI response
+        await self._generate_response()
+
+    async def _handle_command(self, command_str: str) -> None:
+        """
+        Handle a slash command.
+
+        Args:
+            command_str: The command string (e.g., "/provider openai")
+        """
+        # Create command context with full access
+        context = CommandContext(
+            settings=self.settings,
+            current_provider=self.api_provider,
+            update_provider_callback=self._update_provider,
+            update_status_callback=self._update_status_bar,
+            messages=self.messages,
+            character=self.character,
+            metadata=self.metadata,
+            regenerate_callback=self._generate_response,
+            clear_chat_callback=self._clear_chat
+        )
+
+        # Execute command
+        result = await self.command_registry.execute(command_str, context)
+
+        # Display result as a system message in chat
+        chat_display = self.query_one("#chat-display", ChatDisplay)
+
+        # Create a system-style message for the command result
+        system_message = Message.create_user_message(
+            "System",
+            result
+        )
+        chat_display.add_message(system_message)
+
+        # Update token count after command
+        self._update_token_count()
+
+    def _update_provider(self, new_provider: APIProvider) -> None:
+        """
+        Update the API provider.
+
+        Args:
+            new_provider: New provider instance
+        """
+        self.api_provider = new_provider
+        self._update_status_bar()
+
+    async def _generate_response(self, as_swipe: bool = False) -> None:
+        """
+        Generate an AI response to the conversation.
+
+        Builds the prompt from chat history, streams the response from
+        the API, and saves the result.
+
+        Args:
+            as_swipe: If True, add as new swipe to last message instead of new message
+        """
+        self.is_generating = True
+        chat_display = self.query_one("#chat-display", ChatDisplay)
+
+        try:
+            # Build prompt from chat history
+            # If generating swipe, exclude the last AI message from prompt
+            messages_for_prompt = self.messages[:-1] if as_swipe else self.messages
+
+            api_messages = self.prompt_builder.build_messages(
+                messages_for_prompt,
+                include_examples=self.settings.context.use_example_messages,
+                model=self.settings.api.model
+            )
+
+            # Stream response
+            response_chunks = []
+
+            async for chunk in self.api_provider.stream_chat(api_messages):
+                # Collect chunk (we'll display it after streaming completes)
+                response_chunks.append(chunk)
+
+            # Combine chunks into full response
+            full_response = "".join(response_chunks)
+
+            response_name = self.character.data.name
+
+            if as_swipe and self.messages and not self.messages[-1].is_user:
+                # Add as swipe to last message
+                last_msg = self.messages[-1]
+                last_msg.add_swipe(
+                    full_response,
+                    {
+                        "api": self.settings.api.provider,
+                        "model": self.settings.api.model
+                    }
+                )
+
+                # Update display
+                chat_display.update_last_message(last_msg)
+
+                # Save updated message
+                await self._save_current_state()
+
+            else:
+                # Create new character message
+                char_message = Message.create_character_message(
+                    response_name,
+                    full_response,
+                    {
+                        "api": self.settings.api.provider,
+                        "model": self.settings.api.model
+                    }
+                )
+
+                # Add to history
+                self.messages.append(char_message)
+
+                # Add to display
+                chat_display.add_message(char_message)
+
+                # Save to file
+                await chats.save_message(self.chat_file_path, char_message)
+
+            # Update status bar and token count
+            self._update_status_bar()
+            self._update_token_count()
+
+        except APIError as e:
+            # TODO: Display error in UI properly
+            print(f"API Error: {e}")
+
+        except Exception as e:
+            # TODO: Display error in UI properly
+            print(f"Unexpected error: {e}")
+
+        finally:
+            self.is_generating = False
+
+    async def _save_current_state(self) -> None:
+        """
+        Save the current chat state to file.
+
+        Creates a new chat file if it doesn't exist, or updates an existing one.
+        """
+        try:
+            # Check if file exists
+            if not self.chat_file_path.exists():
+                # Create new chat file with metadata
+                await chats.create_new_chat(
+                    self.chat_file_path,
+                    self.metadata.user_name,
+                    self.metadata.character_name
+                )
+
+            # Update entire chat file
+            await chats.update_chat_file(
+                self.chat_file_path,
+                self.metadata,
+                self.messages
+            )
+
+        except Exception as e:
+            # Log error but don't crash
+            print(f"Failed to save chat: {e}")
+
+    def _update_status_bar(self) -> None:
+        """
+        Update the status bar with current state.
+
+        Updates provider, model, lorebook status, and swipe info.
+        """
+        status_bar = self.query_one(StatusBar)
+
+        # Update provider info
+        token_limit = estimate_token_limit(self.settings.api.model)
+        status_bar.update_provider(
+            self.api_provider.name,
+            self.settings.api.model,
+            token_limit
+        )
+
+        # Update lorebook count
+        if self.lorebook:
+            active_count = self.prompt_builder.get_active_lorebook_count()
+            status_bar.update_lorebook(active_count)
+
+        # Update swipe info if last message has multiple swipes
+        if self.messages and not self.messages[-1].is_user:
+            last_msg = self.messages[-1]
+            swipe_count = last_msg.get_swipe_count()
+            if swipe_count > 1:
+                swipe_num = last_msg.swipe_id + 1
+                status_bar.update_swipe_info(swipe_num, swipe_count)
+            else:
+                status_bar.update_swipe_info(0, 0)
+        else:
+            status_bar.update_swipe_info(0, 0)
+
+    def _update_token_count(self) -> None:
+        """
+        Update token count in status bar.
+
+        Counts tokens in current conversation and updates the status bar.
+        Also shows warning if approaching context limit.
+        """
+        if not self.messages:
+            return
+
+        try:
+            # Build API messages
+            api_messages = []
+            for msg in self.messages:
+                api_messages.append({
+                    "role": "user" if msg.is_user else "assistant",
+                    "content": msg.get_text()
+                })
+
+            # Count tokens
+            token_count = count_messages_tokens(api_messages, self.settings.api.model)
+
+            # Update status bar
+            status_bar = self.query_one(StatusBar)
+            status_bar.update_tokens(token_count)
+
+            # TODO: Show warning if > 80%
+            # if status_bar.is_token_warning():
+            #     Show warning toast
+
+        except Exception:
+            # Silently fail if token counting errors
+            pass
+
+    async def _clear_chat(self) -> None:
+        """
+        Clear current chat and start fresh.
+
+        Saves current chat and creates a new one with the same character.
+        """
+        # Save current state
+        await self._save_current_state()
+
+        # Clear messages
+        self.messages = []
+
+        # Create new chat metadata
+        self.metadata = ChatMetadata.create_new(
+            self.settings.user_name,
+            self.character.data.name
+        )
+
+        # Clear display
+        chat_display = self.query_one("#chat-display", ChatDisplay)
+        chat_display.messages = []
+        chat_display.refresh_display()
+
+        # Add first message
+        first_message_text = self.prompt_builder.build_first_message()
+        first_message = Message.create_character_message(
+            self.character.data.name,
+            first_message_text,
+            {"api": self.settings.api.provider, "model": self.settings.api.model}
+        )
+
+        self.messages.append(first_message)
+        chat_display.add_message(first_message)
+
+        # Save new chat
+        await self._save_current_state()
+
+        # Update displays
+        self._update_status_bar()
+        self._update_token_count()
+
+    async def action_regenerate(self) -> None:
+        """
+        Regenerate the last AI response.
+
+        Removes the last character message and generates a new one.
+        """
+        # Don't regenerate if currently generating
+        if self.is_generating:
+            return
+
+        # Check if there are any messages
+        if not self.messages:
+            return
+
+        # Check if last message is from character
+        if self.messages[-1].is_user:
+            return
+
+        # Remove last message
+        self.messages.pop()
+
+        # Refresh display
+        chat_display = self.query_one("#chat-display", ChatDisplay)
+        chat_display.messages = self.messages.copy()
+        chat_display.refresh_display()
+
+        # Generate new response
+        await self._generate_response()
+
+    async def action_next_swipe(self) -> None:
+        """
+        Navigate to the next swipe of the last AI message.
+        """
+        # Don't navigate if currently generating
+        if self.is_generating:
+            return
+
+        # Check if there's a last message and it's from AI
+        if not self.messages or self.messages[-1].is_user:
+            return
+
+        last_msg = self.messages[-1]
+
+        # Try to move to next swipe
+        if last_msg.next_swipe():
+            # Update display
+            chat_display = self.query_one("#chat-display", ChatDisplay)
+            chat_display.update_last_message(last_msg)
+
+            # Update status bar and tokens
+            self._update_status_bar()
+            self._update_token_count()
+
+            # Save state
+            await self._save_current_state()
+
+    async def action_previous_swipe(self) -> None:
+        """
+        Navigate to the previous swipe of the last AI message.
+        """
+        # Don't navigate if currently generating
+        if self.is_generating:
+            return
+
+        # Check if there's a last message and it's from AI
+        if not self.messages or self.messages[-1].is_user:
+            return
+
+        last_msg = self.messages[-1]
+
+        # Try to move to previous swipe
+        if last_msg.previous_swipe():
+            # Update display
+            chat_display = self.query_one("#chat-display", ChatDisplay)
+            chat_display.update_last_message(last_msg)
+
+            # Update status bar and tokens
+            self._update_status_bar()
+            self._update_token_count()
+
+            # Save state
+            await self._save_current_state()
+
+    async def action_new_swipe(self) -> None:
+        """
+        Generate a new swipe (alternative response) for the last AI message.
+
+        Only works when viewing the last AI message.
+        """
+        # Don't generate if currently generating
+        if self.is_generating:
+            return
+
+        # Check if there's a last message and it's from AI
+        if not self.messages or self.messages[-1].is_user:
+            return
+
+        # Generate new swipe
+        await self._generate_response(as_swipe=True)
+
+    async def action_help(self) -> None:
+        """
+        Show the help screen with all keybindings and commands.
+        """
+        await self.push_screen(HelpScreen())
+
+
+async def start_chat(
+    character: CharacterCard,
+    chat_file_path: Path,
+    metadata: Optional[ChatMetadata] = None,
+    messages: Optional[list[Message]] = None
+) -> None:
+    """
+    Start the chat TUI application.
+
+    This is the main entry point for launching the chat interface.
+
+    Args:
+        character: CharacterCard to chat with
+        chat_file_path: Path to the JSONL chat file
+        metadata: Optional ChatMetadata (created if None)
+        messages: Optional list of existing messages
+
+    Example:
+        >>> await start_chat(character, Path("alice-chat.jsonl"))
+    """
+    app = ChatApp(character, chat_file_path, metadata, messages)
+    await app.run_async()
