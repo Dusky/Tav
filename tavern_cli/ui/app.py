@@ -513,7 +513,7 @@ class ChatApp(App):
 
         # Show typing indicator
         chat_display = self.query_one("#chat-display", ChatDisplay)
-        chat_display.show_typing_indicator(self.character.name)
+        chat_display.show_typing_indicator(self.character.data.name)
 
         # Generate AI response
         await self._generate_response()

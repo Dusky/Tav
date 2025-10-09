@@ -120,6 +120,7 @@ class GenerationSettings(BaseModel):
         temperature: Randomness (0.0-2.0, higher = more creative)
         max_tokens: Maximum tokens to generate per response
         top_p: Nucleus sampling parameter (0.0-1.0)
+        top_k: Top-K sampling (0=disabled, limits vocabulary)
         frequency_penalty: Penalize repeating tokens (-2.0 to 2.0)
         presence_penalty: Penalize tokens based on presence (-2.0 to 2.0)
 
@@ -143,6 +144,11 @@ class GenerationSettings(BaseModel):
         ge=0.0,
         le=1.0,
         description="Nucleus sampling parameter (0.0-1.0)"
+    )
+    top_k: int = Field(
+        default=0,
+        ge=0,
+        description="Top-K sampling (0=disabled, limits vocabulary size)"
     )
     frequency_penalty: float = Field(
         default=0.0,
