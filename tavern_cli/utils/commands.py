@@ -41,6 +41,10 @@ class CommandContext:
         metadata: Current chat metadata
         regenerate_callback: Callback to regenerate last message
         clear_chat_callback: Callback to clear current chat
+        reload_theme_callback: Callback to reload theme
+        show_model_selector_callback: Callback to show model selector
+        show_character_editor_callback: Callback to show character editor
+        show_api_manager_callback: Callback to show API manager
     """
     settings: AppSettings
     current_provider: Any  # APIProvider, but avoid circular import
@@ -55,6 +59,8 @@ class CommandContext:
     reload_theme_callback: Optional[Callable] = None
     show_model_selector_callback: Optional[Callable] = None
     show_character_editor_callback: Optional[Callable] = None
+    show_api_manager_callback: Optional[Callable] = None
+    show_prompt_manager_callback: Optional[Callable] = None
 
 
 class CommandRegistry:
@@ -627,32 +633,44 @@ async def cmd_prompts(args: str, context: CommandContext) -> str:
     """
     Manage prompt configuration.
 
-    List, toggle, or load preset prompt configurations.
+    Open the visual prompt manager or manage via commands.
 
     Usage:
-        /prompts                  - List all prompt pieces and their status
+        /prompts                  - Open visual prompt manager (same as F3)
+        /prompts list             - List all prompt pieces and their status
         /prompts toggle <name>    - Toggle a piece on/off
         /prompts preset <name>    - Load a preset (default, minimal, detailed, roleplay)
         /prompts list-presets     - List available presets
 
     Examples:
-        /prompts                          - Show all pieces
+        /prompts                          - Open UI manager
+        /prompts list                     - Show all pieces
         /prompts toggle "Example Dialogue"  - Disable/enable examples
         /prompts preset minimal           - Load minimal preset
         /prompts list-presets             - Show available presets
+
+    Shortcut: Press F3 to open visual manager
 
     Returns:
         Prompt status or success message
     """
     from tavern_cli.prompt.manager import PromptManager, PromptManagerError
 
+    # Parse subcommand
+    args = args.strip()
+
+    # If no args, open the visual manager
+    if not args:
+        if context.show_prompt_manager_callback:
+            await context.show_prompt_manager_callback()
+            return ""  # Screen will be shown, no text message needed
+        else:
+            return "Press F3 to open the Prompt Manager"
+
     manager = PromptManager()
 
     try:
-        # Parse subcommand
-        args = args.strip()
-
-        if not args or args == "list":
+        if args == "list":
             # List all pieces
             manager.load_config()
             pieces = manager.config.pieces
@@ -1116,3 +1134,27 @@ async def cmd_themes(args: str, context: CommandContext) -> str:
         lines.append(f"  • {theme_name}{marker}")
 
     return "\n".join(lines)
+
+
+async def cmd_api(args: str, context: CommandContext) -> str:
+    """
+    Open the API & Model Manager screen.
+
+    Usage: /api
+
+    Opens a comprehensive interface for:
+    - Switching AI providers
+    - Browsing and selecting models
+    - Configuring API keys
+    - Managing endpoints
+    - Testing connectivity
+
+    Shortcut: Press F2
+    """
+    # This command triggers the API manager screen
+    # The actual screen is opened via a callback in the app
+    if context.show_api_manager_callback:
+        await context.show_api_manager_callback()
+        return ""  # Screen will be shown, no text message needed
+    else:
+        return "Press F2 to open the API & Model Manager"

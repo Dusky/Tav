@@ -29,6 +29,8 @@ from tavern_cli.ui.widgets import ChatDisplay, StatusBar
 from tavern_cli.ui.help_screen import HelpScreen
 from tavern_cli.ui.model_selector import ModelSelector
 from tavern_cli.ui.character_editor import CharacterEditor
+from tavern_cli.ui.api_manager import APIManagerScreen
+from tavern_cli.ui.prompt_manager import PromptManagerScreen
 from tavern_cli.api.model_cache import get_global_cache
 from tavern_cli.api.model_fetcher import ModelFetchError
 from tavern_cli.utils.commands import CommandRegistry, CommandContext
@@ -43,6 +45,7 @@ class ModelCommands(Provider):
         matcher = self.matcher(query)
 
         commands = [
+            ("API & Model Manager", self.app.action_api_manager, "Open API & Model Manager (F2)"),
             ("Select Model", self.app.show_model_selector, "Open interactive model selector"),
             ("List Models", self._list_models, "Show available models in chat"),
             ("Refresh Models", self._refresh_models, "Force refresh model list from API"),
@@ -108,6 +111,7 @@ class PromptCommands(Provider):
         matcher = self.matcher(query)
 
         commands = [
+            ("Prompt Manager", self.app.action_prompt_manager, "Open Prompt Manager (F3)"),
             ("List Prompt Pieces", self._list_prompts, "Show all prompt pieces"),
             ("Preview Prompt", self._preview_prompt, "Preview assembled prompt"),
             ("Toggle Prompt Piece", self._toggle_piece, "Toggle a prompt piece on/off"),
@@ -167,7 +171,7 @@ class SamplingCommands(Provider):
                 )
 
     async def _view_settings(self):
-        """View current settings."""
+        """View sampling settings."""
         await self.app._handle_command("/sampling")
 
     async def _preset_creative(self):
@@ -185,6 +189,48 @@ class SamplingCommands(Provider):
     async def _preset_deterministic(self):
         """Load deterministic preset."""
         await self.app._handle_command("/sampling preset deterministic")
+
+
+class GeneralCommands(Provider):
+    """Command provider for general app commands via command palette."""
+
+    async def search(self, query: str):
+        """Search for general app commands."""
+        matcher = self.matcher(query)
+
+        commands = [
+            ("Help", self.app.action_help, "Show help screen (F1)"),
+            ("Clear Chat", self._clear_chat, "Start fresh chat (saves current)"),
+            ("Export Chat", self._export_chat, "Export chat to file"),
+            ("Show Statistics", self._show_stats, "Show token usage statistics"),
+            ("Change Theme", self._change_theme, "List and change themes"),
+        ]
+
+        for label, callback, help_text in commands:
+            score = matcher.match(label)
+            if score > 0:
+                yield Hit(
+                    score,
+                    matcher.highlight(label),
+                    callback,
+                    help=help_text
+                )
+
+    async def _clear_chat(self):
+        """Clear chat."""
+        await self.app._handle_command("/clear")
+
+    async def _export_chat(self):
+        """Export chat."""
+        await self.app._handle_command("/export markdown")
+
+    async def _show_stats(self):
+        """Show statistics."""
+        await self.app._handle_command("/stats")
+
+    async def _change_theme(self):
+        """Show themes."""
+        await self.app._handle_command("/themes")
 
 
 class ChatApp(App):
@@ -240,10 +286,18 @@ class ChatApp(App):
         Binding("right", "next_swipe", "Next Swipe", show=False),
         Binding("ctrl+n", "new_swipe", "New Swipe", show=False),
         Binding("f1", "help", "Help", show=True),
+        Binding("f2", "api_manager", "API Manager", show=True),
+        Binding("f3", "prompt_manager", "Prompt Manager", show=True),
     ]
 
     # Add command providers for Ctrl+P palette
-    COMMANDS = App.COMMANDS | {ModelCommands, CharacterCommands, PromptCommands, SamplingCommands}
+    COMMANDS = App.COMMANDS | {
+        ModelCommands,
+        CharacterCommands,
+        PromptCommands,
+        SamplingCommands,
+        GeneralCommands
+    }
 
     def __init__(
         self,
@@ -480,7 +534,9 @@ class ChatApp(App):
             clear_chat_callback=self._clear_chat,
             reload_theme_callback=self._reload_theme,
             show_model_selector_callback=self.show_model_selector,
-            show_character_editor_callback=self.show_character_editor
+            show_character_editor_callback=self.show_character_editor,
+            show_api_manager_callback=self.action_api_manager,
+            show_prompt_manager_callback=self.action_prompt_manager
         )
 
         # Execute command
@@ -837,6 +893,66 @@ class ChatApp(App):
         Show the help screen with all keybindings and commands.
         """
         await self.push_screen(HelpScreen())
+
+    async def action_api_manager(self) -> None:
+        """
+        Show the API and model manager screen.
+
+        Provides comprehensive interface for:
+        - Switching providers
+        - Browsing and selecting models
+        - Configuring API keys
+        - Testing connectivity
+        """
+        def on_save(updated_settings):
+            """Callback when settings are saved."""
+            self.settings = updated_settings
+            # Recreate API provider with new settings
+            self.api_provider = create_provider(self.settings.api, self.settings.generation)
+            # Update status bar
+            self._update_status_bar()
+            self.notify("API settings updated successfully", severity="information")
+
+        # Get data directory from settings
+        data_dir = self.settings.get_data_path()
+
+        await self.push_screen(
+            APIManagerScreen(
+                settings=self.settings,
+                data_dir=data_dir,
+                on_save=on_save
+            )
+        )
+
+    async def action_prompt_manager(self) -> None:
+        """
+        Show the prompt configuration manager screen.
+
+        Provides comprehensive interface for:
+        - Enabling/disabling prompt pieces
+        - Loading prompt presets
+        - Previewing assembled prompts
+        - Managing injection priorities
+        """
+        def on_save():
+            """Callback when prompt configuration is saved."""
+            # Reload prompt builder with new configuration
+            from tavern_cli.prompt.manager import PromptManager
+            manager = PromptManager()
+            manager.load_config()
+            self.prompt_builder.config = manager.config
+            self.notify("Prompt configuration updated", severity="information")
+
+        # Get recent messages for preview (last 5)
+        sample_messages = self.messages[-5:] if len(self.messages) > 5 else self.messages
+
+        await self.push_screen(
+            PromptManagerScreen(
+                character=self.character,
+                sample_messages=sample_messages,
+                on_save=on_save
+            )
+        )
 
     async def show_model_selector(self) -> None:
         """

@@ -91,6 +91,8 @@ class HelpScreen(ModalScreen):
                 yield Static("  [key]Enter[/]         Send message", classes="help-item", markup=True)
                 yield Static("  [key]Ctrl+C[/]        Quit application", classes="help-item", markup=True)
                 yield Static("  [key]F1[/]            Show this help screen", classes="help-item", markup=True)
+                yield Static("  [key]F2[/]            Open API & Model Manager", classes="help-item", markup=True)
+                yield Static("  [key]F3[/]            Open Prompt Manager", classes="help-item", markup=True)
                 yield Static("", classes="help-section")
 
                 # Swipes section
@@ -103,6 +105,7 @@ class HelpScreen(ModalScreen):
 
                 # Slash commands - Provider
                 yield Static("Slash Commands: Provider Management", classes="section-title")
+                yield Static("  [command]/api[/]                Open API & Model Manager (same as F2)", classes="help-item", markup=True)
                 yield Static("  [command]/provider <name>[/]    Switch AI provider", classes="help-item", markup=True)
                 yield Static("  [command]/model <name>[/]       Switch model", classes="help-item", markup=True)
                 yield Static("  [command]/endpoint <url>[/]     Set custom endpoint", classes="help-item", markup=True)
@@ -117,6 +120,15 @@ class HelpScreen(ModalScreen):
                 yield Static("  [command]/clear[/]              Start fresh chat", classes="help-item", markup=True)
                 yield Static("  [command]/export [format][/]    Export chat (markdown/txt/json)", classes="help-item", markup=True)
                 yield Static("  [command]/stats[/]              Show token usage statistics", classes="help-item", markup=True)
+                yield Static("", classes="help-section")
+
+                # Slash commands - Prompt
+                yield Static("Slash Commands: Prompt Management", classes="section-title")
+                yield Static("  [command]/prompts[/]            Open Prompt Manager (same as F3)", classes="help-item", markup=True)
+                yield Static("  [command]/prompts list[/]       List all prompt pieces", classes="help-item", markup=True)
+                yield Static("  [command]/prompts toggle <name>[/] Toggle piece on/off", classes="help-item", markup=True)
+                yield Static("  [command]/prompts preset <name>[/] Load preset configuration", classes="help-item", markup=True)
+                yield Static("  [command]/preview[/]            Preview assembled prompt", classes="help-item", markup=True)
                 yield Static("", classes="help-section")
 
                 # Status bar

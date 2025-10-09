@@ -1,15 +1,13 @@
 """
-Google (Gemini) API provider with streaming support.
+Google (Gemini) API provider with OpenAI-compatible endpoint.
 
-Gemini's API differs from OpenAI in several ways:
-- Uses "contents" instead of "messages"
-- Content uses "parts" structure
-- API key passed as URL parameter
-- System message merged into first user message
-- Different streaming format
+Google AI now provides an OpenAI-compatible API endpoint:
+https://generativelanguage.googleapis.com/v1beta/openai/
+
+This allows using standard OpenAI message format and streaming protocol.
 
 Classes:
-    GoogleProvider: Google Gemini API client with streaming chat support
+    GoogleProvider: Google Gemini API client using OpenAI-compatible endpoint
 """
 
 import json
@@ -21,25 +19,23 @@ from tavern_cli.api.base import APIProvider, APIError, AuthError
 
 class GoogleProvider(APIProvider):
     """
-    Google (Gemini) API client with streaming chat completion support.
+    Google (Gemini) API client using OpenAI-compatible endpoint.
 
-    This class handles communication with Google's Gemini API, including:
-    - Converting OpenAI-style messages to Gemini format
-    - Streaming chat completions
-    - Error handling and retries
-    - Proper request formatting
+    Google AI now provides an OpenAI-compatible API that uses standard
+    OpenAI message formats and streaming protocol. This simplifies
+    integration and ensures compatibility.
 
     Attributes:
         api_key: Google API key
-        model: Model identifier (e.g., "gemini-pro")
-        endpoint: API endpoint URL
+        model: Model identifier (e.g., "gemini-2.0-flash-exp", "gemini-1.5-pro")
+        endpoint: API endpoint URL (OpenAI-compatible)
         temperature: Sampling temperature (0.0-2.0)
         max_tokens: Maximum tokens to generate
 
     Example:
         >>> provider = GoogleProvider(
         ...     api_key="AIza...",
-        ...     model="gemini-pro"
+        ...     model="gemini-2.0-flash-exp"
         ... )
         >>> messages = [{"role": "user", "content": "Hello!"}]
         >>> async for chunk in provider.stream_chat(messages):
@@ -48,7 +44,7 @@ class GoogleProvider(APIProvider):
 
     def __init__(
         self,
-        model: str = "gemini-pro",
+        model: str = "gemini-2.0-flash-exp",
         api_key: Optional[str] = None,
         endpoint: Optional[str] = None,
         temperature: float = 0.9,
@@ -56,21 +52,24 @@ class GoogleProvider(APIProvider):
         top_p: float = 1.0
     ):
         """
-        Initialize Google provider.
+        Initialize Google provider with OpenAI-compatible endpoint.
 
         Args:
             model: Model identifier
-                  Options: gemini-pro, gemini-pro-vision, gemini-1.5-pro
+                  Options: gemini-2.0-flash-exp, gemini-1.5-pro, gemini-1.5-flash
             api_key: Google API key
-            endpoint: API endpoint URL (default: https://generativelanguage.googleapis.com/v1beta)
+            endpoint: API endpoint URL (default: OpenAI-compatible endpoint)
             temperature: Sampling temperature (0.0-2.0)
             max_tokens: Maximum tokens to generate
             top_p: Nucleus sampling parameter (0.0-1.0)
         """
+        # Use OpenAI-compatible endpoint
+        default_endpoint = "https://generativelanguage.googleapis.com/v1beta/openai"
+
         super().__init__(
             model,
             api_key,
-            endpoint or "https://generativelanguage.googleapis.com/v1beta"
+            endpoint or default_endpoint
         )
         self.endpoint = self.endpoint.rstrip('/')
         self.temperature = temperature
@@ -104,53 +103,6 @@ class GoogleProvider(APIProvider):
             return False, "Google API key required"
         return super().validate_config()
 
-    def format_messages(
-        self,
-        messages: list[dict[str, str]]
-    ) -> list[dict]:
-        """
-        Convert OpenAI-style messages to Gemini format.
-
-        Gemini uses a "contents" array with "parts" structure.
-        System messages are merged into the first user message.
-
-        Args:
-            messages: OpenAI-style messages with role and content
-
-        Returns:
-            List of messages in Gemini format
-        """
-        system_message = None
-        gemini_contents = []
-
-        for msg in messages:
-            role = msg.get("role", "")
-            content = msg.get("content", "")
-
-            if role == "system":
-                # Save system message to prepend to first user message
-                system_message = content
-            elif role == "user":
-                # Convert to Gemini format
-                text = content
-                # Prepend system message to first user message
-                if system_message:
-                    text = f"{system_message}\n\n{content}"
-                    system_message = None  # Only use once
-
-                gemini_contents.append({
-                    "role": "user",
-                    "parts": [{"text": text}]
-                })
-            elif role == "assistant":
-                # Gemini uses "model" instead of "assistant"
-                gemini_contents.append({
-                    "role": "model",
-                    "parts": [{"text": content}]
-                })
-
-        return gemini_contents
-
     async def stream_chat(
         self,
         messages: list[dict[str, str]],
@@ -158,10 +110,10 @@ class GoogleProvider(APIProvider):
         max_tokens: Optional[int] = None
     ) -> AsyncIterator[str]:
         """
-        Stream a chat completion from Gemini.
+        Stream a chat completion from Gemini using OpenAI-compatible endpoint.
 
-        Sends messages to Google's generateContent API and yields response
-        chunks as they arrive.
+        Uses httpx to communicate with Google's OpenAI-compatible API endpoint,
+        which accepts standard OpenAI message format and returns SSE streams.
 
         Args:
             messages: List of message dicts with 'role' and 'content' keys
@@ -180,26 +132,23 @@ class GoogleProvider(APIProvider):
         temp = temperature if temperature is not None else self.temperature
         max_tok = max_tokens if max_tokens is not None else self.max_tokens
 
-        # Convert messages to Gemini format
-        gemini_contents = self.format_messages(messages)
-
-        # Prepare request payload
+        # Prepare request payload (OpenAI-compatible format)
         payload = {
-            "contents": gemini_contents,
-            "generationConfig": {
-                "temperature": temp,
-                "maxOutputTokens": max_tok,
-                "topP": self.top_p
-            }
+            "model": self.model,
+            "messages": messages,
+            "temperature": temp,
+            "max_tokens": max_tok,
+            "top_p": self.top_p,
+            "stream": True
         }
 
-        # Construct full URL with API key as parameter
-        url = f"{self.endpoint}/models/{self.model}:streamGenerateContent"
-        params = {"key": self.api_key, "alt": "sse"}
+        # Construct URL for OpenAI-compatible endpoint
+        url = f"{self.endpoint}/chat/completions"
 
-        # Prepare headers
+        # Prepare headers with API key
         headers = {
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.api_key}"
         }
 
         try:
@@ -209,7 +158,6 @@ class GoogleProvider(APIProvider):
                 async with client.stream(
                     "POST",
                     url,
-                    params=params,
                     json=payload,
                     headers=headers
                 ) as response:
@@ -223,7 +171,7 @@ class GoogleProvider(APIProvider):
                             f"{error_text.decode('utf-8', errors='ignore')}"
                         )
 
-                    # Process streaming response line by line
+                    # Process streaming response (Server-Sent Events format)
                     async for line in response.aiter_lines():
                         # Skip empty lines
                         if not line.strip():
@@ -236,31 +184,24 @@ class GoogleProvider(APIProvider):
                         # Remove "data: " prefix
                         data_str = line[6:]
 
+                        # Check for stream end marker
+                        if data_str == "[DONE]":
+                            break
+
                         try:
-                            # Parse JSON chunk
+                            # Parse JSON chunk (OpenAI format)
                             chunk = json.loads(data_str)
 
-                            # Extract text from candidates
-                            if "candidates" in chunk and len(chunk["candidates"]) > 0:
-                                candidate = chunk["candidates"][0]
-                                content = candidate.get("content", {})
-                                parts = content.get("parts", [])
+                            # Extract content from delta
+                            if "choices" in chunk and len(chunk["choices"]) > 0:
+                                choice = chunk["choices"][0]
+                                delta = choice.get("delta", {})
+                                content = delta.get("content")
 
-                                for part in parts:
-                                    text = part.get("text", "")
-                                    if text:
-                                        yield text
+                                if content:
+                                    yield content
 
-                                # Check for finish reason
-                                finish_reason = candidate.get("finishReason")
-                                if finish_reason and finish_reason != "STOP":
-                                    # Handle safety filters or other issues
-                                    if finish_reason == "SAFETY":
-                                        raise APIError(
-                                            "Content filtered by Google safety settings"
-                                        )
-
-                            # Check for errors
+                            # Check for errors in response
                             if "error" in chunk:
                                 error = chunk["error"]
                                 error_msg = error.get("message", "Unknown error")
@@ -290,14 +231,16 @@ class GoogleProvider(APIProvider):
 
     def get_supported_models(self) -> list[str]:
         """
-        Get list of supported Gemini models.
+        Get list of supported Gemini models via OpenAI-compatible endpoint.
 
         Returns:
             List of model identifiers
         """
         return [
-            "gemini-pro",
-            "gemini-pro-vision",
+            "gemini-2.0-flash-exp",
+            "gemini-2.0-flash-thinking-exp-01-21",
+            "gemini-exp-1206",
             "gemini-1.5-pro",
-            "gemini-1.5-flash"
+            "gemini-1.5-flash",
+            "gemini-1.5-flash-8b"
         ]
