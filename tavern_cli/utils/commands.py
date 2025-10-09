@@ -18,6 +18,8 @@ from pathlib import Path
 from datetime import datetime
 
 from tavern_cli.api.factory import get_available_providers, create_provider
+from tavern_cli.api.model_cache import get_global_cache
+from tavern_cli.api.model_fetcher import ModelFetchError
 from tavern_cli.storage.config import AppSettings, save_settings
 from tavern_cli.storage.export import export_markdown, export_text, export_json, get_export_filename
 from tavern_cli.utils.tokenizers import count_messages_tokens, estimate_token_limit
@@ -50,6 +52,7 @@ class CommandContext:
     regenerate_callback: Optional[Callable] = None
     clear_chat_callback: Optional[Callable] = None
     reload_theme_callback: Optional[Callable] = None
+    show_model_selector_callback: Optional[Callable] = None
 
 
 class CommandRegistry:
@@ -77,6 +80,8 @@ class CommandRegistry:
         self.commands["endpoint"] = cmd_endpoint
         self.commands["providers"] = cmd_providers
         self.commands["models"] = cmd_models
+        self.commands["refresh-models"] = cmd_refresh_models
+        self.commands["select-model"] = cmd_select_model
         self.commands["theme"] = cmd_theme
         self.commands["themes"] = cmd_themes
         self.commands["help"] = cmd_help
@@ -156,7 +161,9 @@ Provider Management:
   /model <name>         Switch model for current provider
   /endpoint <url>       Set custom endpoint (for compatible mode)
   /providers            List available providers
-  /models               List models for current provider
+  /models               List available models from provider API (dynamic, cached)
+  /refresh-models       Force refresh model list from API
+  /select-model         Open interactive model selector UI
 
 Theme Management:
   /theme <name>         Switch UI theme
@@ -363,18 +370,116 @@ async def cmd_models(args: str, context: CommandContext) -> str:
     """
     List models for current provider.
 
+    Fetches available models from the provider API and displays them
+    with context length information. Results are cached for performance.
+
     Usage: /models
+
+    Returns:
+        Formatted list of available models with metadata
     """
-    provider_name = context.current_provider.name
-    models = context.current_provider.get_supported_models()
-    current = context.settings.api.model
+    provider_name = context.settings.api.provider
+    current_model = context.settings.api.model
 
-    lines = [f"Models for {provider_name}:"]
-    for model in models:
-        marker = " (current)" if model == current else ""
-        lines.append(f"  • {model}{marker}")
+    try:
+        # Get cache instance
+        cache = get_global_cache()
 
-    return "\n".join(lines)
+        # Prepare auth info based on provider
+        api_key = context.settings.api.get_api_key() if hasattr(context.settings.api, 'get_api_key') else None
+        endpoint = context.settings.api.endpoint if provider_name == "compatible" else None
+
+        # Fetch models (uses cache if available)
+        models = await cache.get_or_fetch(
+            provider=provider_name,
+            api_key=api_key,
+            endpoint=endpoint
+        )
+
+        if not models:
+            return f"No models available for {provider_name}"
+
+        # Format output
+        lines = [f"Available models for {provider_name}:"]
+        for model in models:
+            marker = " (current)" if model.id == current_model else ""
+            context_info = f"{model.context_length:,} tokens"
+            lines.append(f"  • {model.name:<40} ({context_info}){marker}")
+
+        lines.append("")
+        lines.append("Use /model <name> to switch models")
+
+        return "\n".join(lines)
+
+    except ModelFetchError as e:
+        return f"Error fetching models: {e}\n\nTry /refresh-models to retry, or check your API key."
+    except Exception as e:
+        return f"Unexpected error fetching models: {e}"
+
+
+async def cmd_refresh_models(args: str, context: CommandContext) -> str:
+    """
+    Refresh model list from provider API.
+
+    Forces a re-fetch of models, bypassing the cache. Useful when
+    the model list has changed or a previous fetch failed.
+
+    Usage: /refresh-models
+
+    Returns:
+        Success message with model count or error message
+    """
+    provider_name = context.settings.api.provider
+
+    try:
+        # Get cache instance
+        cache = get_global_cache()
+
+        # Prepare auth info based on provider
+        api_key = context.settings.api.get_api_key() if hasattr(context.settings.api, 'get_api_key') else None
+        endpoint = context.settings.api.endpoint if provider_name == "compatible" else None
+
+        # Fetch models with force_refresh=True
+        models = await cache.get_or_fetch(
+            provider=provider_name,
+            api_key=api_key,
+            endpoint=endpoint,
+            force_refresh=True
+        )
+
+        if not models:
+            return f"No models available for {provider_name}"
+
+        return f"✓ Refreshed model list for {provider_name}\nFound {len(models)} models\n\nUse /models to see the list"
+
+    except ModelFetchError as e:
+        return f"Error refreshing models: {e}\n\nCheck your API key and network connection."
+    except Exception as e:
+        return f"Unexpected error refreshing models: {e}"
+
+
+async def cmd_select_model(args: str, context: CommandContext) -> str:
+    """
+    Open model selector UI.
+
+    Shows a searchable list of available models for the current provider.
+    Allows selection via an interactive UI instead of typing model names.
+
+    Usage: /select-model
+
+    Returns:
+        Success message or error
+    """
+    if not context.show_model_selector_callback:
+        return "Error: Model selector UI not available"
+
+    try:
+        # Call the app's show_model_selector method
+        await context.show_model_selector_callback()
+        return ""  # UI will handle feedback
+
+    except Exception as e:
+        return f"Error opening model selector: {e}"
 
 
 async def cmd_regen(args: str, context: CommandContext) -> str:

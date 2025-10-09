@@ -14,7 +14,9 @@ from textual.app import App, ComposeResult
 from textual.containers import Container, Vertical, Horizontal
 from textual.widgets import Header, Footer, Static, Input
 from textual.binding import Binding
+from textual.command import Provider, Hit
 from textual import events
+from functools import partial
 
 from tavern_cli.models.character import CharacterCard
 from tavern_cli.models.message import Message, ChatMetadata
@@ -25,8 +27,44 @@ from tavern_cli.api.factory import create_provider
 from tavern_cli.prompt.builder import PromptBuilder
 from tavern_cli.ui.widgets import ChatDisplay, StatusBar
 from tavern_cli.ui.help_screen import HelpScreen
+from tavern_cli.ui.model_selector import ModelSelector
+from tavern_cli.api.model_cache import get_global_cache
+from tavern_cli.api.model_fetcher import ModelFetchError
 from tavern_cli.utils.commands import CommandRegistry, CommandContext
 from tavern_cli.utils.tokenizers import count_messages_tokens, estimate_token_limit
+
+
+class ModelCommands(Provider):
+    """Command provider for model selection via command palette."""
+
+    async def search(self, query: str):
+        """Search for model-related commands."""
+        matcher = self.matcher(query)
+
+        commands = [
+            ("Select Model", self.app.show_model_selector, "Open interactive model selector"),
+            ("List Models", self._list_models, "Show available models in chat"),
+            ("Refresh Models", self._refresh_models, "Force refresh model list from API"),
+        ]
+
+        for label, callback, help_text in commands:
+            score = matcher.match(label)
+            if score > 0:
+                yield Hit(
+                    score,
+                    matcher.highlight(label),
+                    callback,
+                    help=help_text
+                )
+
+    async def _list_models(self):
+        """Show models list in chat."""
+        # Execute the /models command
+        await self.app._execute_command("/models")
+
+    async def _refresh_models(self):
+        """Refresh models."""
+        await self.app._execute_command("/refresh-models")
 
 
 class ChatApp(App):
@@ -83,6 +121,9 @@ class ChatApp(App):
         Binding("ctrl+n", "new_swipe", "New Swipe", show=False),
         Binding("f1", "help", "Help", show=True),
     ]
+
+    # Add command providers for Ctrl+P palette
+    COMMANDS = App.COMMANDS | {ModelCommands}
 
     def __init__(
         self,
@@ -313,7 +354,8 @@ class ChatApp(App):
             metadata=self.metadata,
             regenerate_callback=self._generate_response,
             clear_chat_callback=self._clear_chat,
-            reload_theme_callback=self._reload_theme
+            reload_theme_callback=self._reload_theme,
+            show_model_selector_callback=self.show_model_selector
         )
 
         # Execute command
@@ -670,6 +712,80 @@ class ChatApp(App):
         Show the help screen with all keybindings and commands.
         """
         await self.push_screen(HelpScreen())
+
+    async def show_model_selector(self) -> None:
+        """
+        Show the model selector screen.
+
+        Fetches available models for the current provider and displays
+        them in a searchable UI. Updates the model setting when selected.
+        """
+        provider_name = self.settings.api.provider
+        current_model = self.settings.api.model
+
+        try:
+            # Get cache instance
+            cache = get_global_cache()
+
+            # Prepare auth info based on provider
+            api_key = self.settings.api.get_api_key()
+            endpoint = self.settings.api.endpoint if provider_name == "compatible" else None
+
+            # Fetch models (uses cache if available)
+            models = await cache.get_or_fetch(
+                provider=provider_name,
+                api_key=api_key,
+                endpoint=endpoint
+            )
+
+            if not models:
+                # Show error in chat
+                chat_display = self.query_one("#chat-display", ChatDisplay)
+                error_msg = Message.create_system_message(
+                    f"No models available for {provider_name}"
+                )
+                chat_display.add_message(error_msg)
+                return
+
+            # Callback for when model is selected
+            def on_model_selected(model):
+                if model:
+                    # Update settings
+                    old_model = self.settings.api.model
+                    self.settings.api.model = model.id
+
+                    # Save settings
+                    config.save_settings(self.settings)
+
+                    # Update provider with new model
+                    self.api_provider = self._create_provider()
+
+                    # Update status bar
+                    self._update_status_bar()
+
+                    # Show confirmation in chat
+                    chat_display = self.query_one("#chat-display", ChatDisplay)
+                    success_msg = Message.create_system_message(
+                        f"✓ Model changed: {old_model} → {model.name}"
+                    )
+                    chat_display.add_message(success_msg)
+
+            # Show model selector
+            selector = ModelSelector(
+                models=models,
+                current_model_id=current_model,
+                provider=provider_name,
+                on_select=on_model_selected
+            )
+            await self.push_screen(selector)
+
+        except ModelFetchError as e:
+            # Show error in chat
+            chat_display = self.query_one("#chat-display", ChatDisplay)
+            error_msg = Message.create_system_message(
+                f"Error fetching models: {e}\n\nTry /refresh-models to retry, or check your API key."
+            )
+            chat_display.add_message(error_msg)
 
 
 async def start_chat(
