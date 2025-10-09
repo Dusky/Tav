@@ -28,6 +28,7 @@ from tavern_cli.prompt.builder import PromptBuilder
 from tavern_cli.ui.widgets import ChatDisplay, StatusBar
 from tavern_cli.ui.help_screen import HelpScreen
 from tavern_cli.ui.model_selector import ModelSelector
+from tavern_cli.ui.character_editor import CharacterEditor
 from tavern_cli.api.model_cache import get_global_cache
 from tavern_cli.api.model_fetcher import ModelFetchError
 from tavern_cli.utils.commands import CommandRegistry, CommandContext
@@ -60,11 +61,130 @@ class ModelCommands(Provider):
     async def _list_models(self):
         """Show models list in chat."""
         # Execute the /models command
-        await self.app._execute_command("/models")
+        await self.app._handle_command("/models")
 
     async def _refresh_models(self):
         """Refresh models."""
-        await self.app._execute_command("/refresh-models")
+        await self.app._handle_command("/refresh-models")
+
+
+class CharacterCommands(Provider):
+    """Command provider for character editing via command palette."""
+
+    async def search(self, query: str):
+        """Search for character-related commands."""
+        matcher = self.matcher(query)
+
+        commands = [
+            ("Edit Character", self.app.show_character_editor, "Edit current character card"),
+            ("Export Character as JSON", self._export_json, "Export character as JSON file"),
+            ("Export Character as PNG", self._export_png, "Export character as PNG file"),
+        ]
+
+        for label, callback, help_text in commands:
+            score = matcher.match(label)
+            if score > 0:
+                yield Hit(
+                    score,
+                    matcher.highlight(label),
+                    callback,
+                    help=help_text
+                )
+
+    async def _export_json(self):
+        """Export character as JSON."""
+        await self.app._handle_command("/export-char json")
+
+    async def _export_png(self):
+        """Export character as PNG."""
+        await self.app._handle_command("/export-char png")
+
+
+class PromptCommands(Provider):
+    """Command provider for prompt management via command palette."""
+
+    async def search(self, query: str):
+        """Search for prompt-related commands."""
+        matcher = self.matcher(query)
+
+        commands = [
+            ("List Prompt Pieces", self._list_prompts, "Show all prompt pieces"),
+            ("Preview Prompt", self._preview_prompt, "Preview assembled prompt"),
+            ("Toggle Prompt Piece", self._toggle_piece, "Toggle a prompt piece on/off"),
+            ("Load Prompt Preset", self._load_preset, "Load a prompt preset"),
+        ]
+
+        for label, callback, help_text in commands:
+            score = matcher.match(label)
+            if score > 0:
+                yield Hit(
+                    score,
+                    matcher.highlight(label),
+                    callback,
+                    help=help_text
+                )
+
+    async def _list_prompts(self):
+        """List prompt pieces."""
+        await self.app._handle_command("/prompts")
+
+    async def _preview_prompt(self):
+        """Preview prompt."""
+        await self.app._handle_command("/preview")
+
+    async def _toggle_piece(self):
+        """Toggle a prompt piece (would need input)."""
+        await self.app._handle_command("/prompts")
+
+    async def _load_preset(self):
+        """Load a preset (would need selection)."""
+        await self.app._handle_command("/prompts list-presets")
+
+
+class SamplingCommands(Provider):
+    """Command provider for sampling parameter management via command palette."""
+
+    async def search(self, query: str):
+        """Search for sampling-related commands."""
+        matcher = self.matcher(query)
+
+        commands = [
+            ("View Sampling Settings", self._view_settings, "Show current sampling parameters"),
+            ("Load Sampling Preset - Creative", self._preset_creative, "High creativity (temp 1.1)"),
+            ("Load Sampling Preset - Balanced", self._preset_balanced, "Balanced settings (temp 0.9)"),
+            ("Load Sampling Preset - Precise", self._preset_precise, "Focused responses (temp 0.7)"),
+            ("Load Sampling Preset - Deterministic", self._preset_deterministic, "Consistent output (temp 0.1)"),
+        ]
+
+        for label, callback, help_text in commands:
+            score = matcher.match(label)
+            if score > 0:
+                yield Hit(
+                    score,
+                    matcher.highlight(label),
+                    callback,
+                    help=help_text
+                )
+
+    async def _view_settings(self):
+        """View current settings."""
+        await self.app._handle_command("/sampling")
+
+    async def _preset_creative(self):
+        """Load creative preset."""
+        await self.app._handle_command("/sampling preset creative")
+
+    async def _preset_balanced(self):
+        """Load balanced preset."""
+        await self.app._handle_command("/sampling preset balanced")
+
+    async def _preset_precise(self):
+        """Load precise preset."""
+        await self.app._handle_command("/sampling preset precise")
+
+    async def _preset_deterministic(self):
+        """Load deterministic preset."""
+        await self.app._handle_command("/sampling preset deterministic")
 
 
 class ChatApp(App):
@@ -123,11 +243,12 @@ class ChatApp(App):
     ]
 
     # Add command providers for Ctrl+P palette
-    COMMANDS = App.COMMANDS | {ModelCommands}
+    COMMANDS = App.COMMANDS | {ModelCommands, CharacterCommands, PromptCommands, SamplingCommands}
 
     def __init__(
         self,
         character: CharacterCard,
+        character_path: Path,
         chat_file_path: Path,
         metadata: Optional[ChatMetadata] = None,
         initial_messages: Optional[list[Message]] = None
@@ -137,6 +258,7 @@ class ChatApp(App):
 
         Args:
             character: CharacterCard for this chat
+            character_path: Path to character PNG file
             chat_file_path: Path to the JSONL chat file
             metadata: Optional ChatMetadata (created if None)
             initial_messages: Optional list of existing messages
@@ -144,6 +266,7 @@ class ChatApp(App):
         super().__init__()
 
         self.character = character
+        self.character_path = character_path
         self.chat_file_path = chat_file_path
         self.messages = initial_messages or []
         self.is_generating = False
@@ -351,11 +474,13 @@ class ChatApp(App):
             update_status_callback=self._update_status_bar,
             messages=self.messages,
             character=self.character,
+            character_path=self.character_path,
             metadata=self.metadata,
             regenerate_callback=self._generate_response,
             clear_chat_callback=self._clear_chat,
             reload_theme_callback=self._reload_theme,
-            show_model_selector_callback=self.show_model_selector
+            show_model_selector_callback=self.show_model_selector,
+            show_character_editor_callback=self.show_character_editor
         )
 
         # Execute command
@@ -741,7 +866,8 @@ class ChatApp(App):
             if not models:
                 # Show error in chat
                 chat_display = self.query_one("#chat-display", ChatDisplay)
-                error_msg = Message.create_system_message(
+                error_msg = Message.create_user_message(
+                    "System",
                     f"No models available for {provider_name}"
                 )
                 chat_display.add_message(error_msg)
@@ -765,7 +891,8 @@ class ChatApp(App):
 
                     # Show confirmation in chat
                     chat_display = self.query_one("#chat-display", ChatDisplay)
-                    success_msg = Message.create_system_message(
+                    success_msg = Message.create_user_message(
+                        "System",
                         f"✓ Model changed: {old_model} → {model.name}"
                     )
                     chat_display.add_message(success_msg)
@@ -782,14 +909,51 @@ class ChatApp(App):
         except ModelFetchError as e:
             # Show error in chat
             chat_display = self.query_one("#chat-display", ChatDisplay)
-            error_msg = Message.create_system_message(
+            error_msg = Message.create_user_message(
+                "System",
                 f"Error fetching models: {e}\n\nTry /refresh-models to retry, or check your API key."
             )
             chat_display.add_message(error_msg)
 
+    async def show_character_editor(self) -> None:
+        """
+        Show the character editor screen.
+
+        Opens a modal editor UI for the current character with tabbed
+        interface for all character fields. Saves changes to the character file.
+        """
+        def on_character_saved(character):
+            if character:
+                # Character was saved, show confirmation
+                chat_display = self.query_one("#chat-display", ChatDisplay)
+                success_msg = Message.create_user_message(
+                    "System",
+                    f"✓ Character '{character.data.name}' saved successfully"
+                )
+                chat_display.add_message(success_msg)
+
+                # Update character reference
+                self.character = character
+
+                # Rebuild prompt builder with updated character
+                self.prompt_builder = PromptBuilder(
+                    self.character,
+                    self.settings.user_name,
+                    self.lorebook
+                )
+
+        # Show character editor
+        editor = CharacterEditor(
+            character=self.character,
+            character_path=self.character_path,
+            on_save=on_character_saved
+        )
+        await self.push_screen(editor)
+
 
 async def start_chat(
     character: CharacterCard,
+    character_path: Path,
     chat_file_path: Path,
     metadata: Optional[ChatMetadata] = None,
     messages: Optional[list[Message]] = None
@@ -801,12 +965,13 @@ async def start_chat(
 
     Args:
         character: CharacterCard to chat with
+        character_path: Path to character PNG file
         chat_file_path: Path to the JSONL chat file
         metadata: Optional ChatMetadata (created if None)
         messages: Optional list of existing messages
 
     Example:
-        >>> await start_chat(character, Path("alice-chat.jsonl"))
+        >>> await start_chat(character, char_path, Path("alice-chat.jsonl"))
     """
-    app = ChatApp(character, chat_file_path, metadata, messages)
+    app = ChatApp(character, character_path, chat_file_path, metadata, messages)
     await app.run_async()

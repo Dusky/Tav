@@ -86,7 +86,7 @@ class MessageWidget(Static):
             (r'\*\*([^*]+)\*\*', 'bold'),       # Bold **text**
             (r'__([^_]+)__', 'bold'),           # Bold __text__
             (r'\*([^*]+)\*', 'italic'),         # Italic *text* or action
-            (r'_([^_]+)_', 'italic'),           # Italic _text_
+            (r'(?<!\w)_([^_\n]+)_(?!\w)', 'italic'),  # Italic _text_ (not in identifiers, not spanning newlines)
         ]
 
         # Combined pattern

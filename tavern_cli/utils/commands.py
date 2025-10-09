@@ -48,11 +48,13 @@ class CommandContext:
     update_status_callback: Optional[Callable] = None
     messages: Optional[list] = None
     character: Optional[Any] = None
+    character_path: Optional[Path] = None
     metadata: Optional[Any] = None
     regenerate_callback: Optional[Callable] = None
     clear_chat_callback: Optional[Callable] = None
     reload_theme_callback: Optional[Callable] = None
     show_model_selector_callback: Optional[Callable] = None
+    show_character_editor_callback: Optional[Callable] = None
 
 
 class CommandRegistry:
@@ -82,6 +84,11 @@ class CommandRegistry:
         self.commands["models"] = cmd_models
         self.commands["refresh-models"] = cmd_refresh_models
         self.commands["select-model"] = cmd_select_model
+        self.commands["edit"] = cmd_edit_character
+        self.commands["export-char"] = cmd_export_character
+        self.commands["prompts"] = cmd_prompts
+        self.commands["preview"] = cmd_preview
+        self.commands["sampling"] = cmd_sampling
         self.commands["theme"] = cmd_theme
         self.commands["themes"] = cmd_themes
         self.commands["help"] = cmd_help
@@ -156,7 +163,7 @@ async def cmd_help(args: str, context: CommandContext) -> str:
     """
     help_text = """Available commands:
 
-Provider Management:
+Provider & Model Management:
   /provider <name>      Switch AI provider (openai, anthropic, google, deepseek, compatible)
   /model <name>         Switch model for current provider
   /endpoint <url>       Set custom endpoint (for compatible mode)
@@ -164,6 +171,22 @@ Provider Management:
   /models               List available models from provider API (dynamic, cached)
   /refresh-models       Force refresh model list from API
   /select-model         Open interactive model selector UI
+
+Character Management:
+  /character [name]     Show current or switch character
+  /characters           List available characters
+  /char-info            Show detailed character info with stats
+  /export-card [fmt]    Export character card (json or png, default: json)
+
+Prompt Management:
+  /prompts              List all prompt pieces with status
+  /prompt-preview       Preview assembled prompt for current character
+  /prompt-toggle <name> Toggle a prompt piece on/off
+  /prompt-preset <name> Load a prompt preset (default, minimal, detailed, roleplay)
+
+Sampling Parameters:
+  /sampling             View current sampling parameters
+  /sampling-preset <nm> Load preset (creative, balanced, precise, deterministic)
 
 Theme Management:
   /theme <name>         Switch UI theme
@@ -179,13 +202,19 @@ Chat Management:
 Information:
   /help                 Show this help message
 
+Quick Tips:
+  - Press Ctrl+P for command palette (fuzzy search all commands)
+  - Use arrow keys to navigate command history
+  - Use Tab for command completion
+
 Examples:
   /provider anthropic
   /model claude-3-sonnet-20240229
+  /character alice
+  /sampling-preset creative
+  /prompt-preset roleplay
   /theme cyberpunk
   /regen
-  /export markdown
-  /stats
 """
     return help_text.strip()
 
@@ -480,6 +509,374 @@ async def cmd_select_model(args: str, context: CommandContext) -> str:
 
     except Exception as e:
         return f"Error opening model selector: {e}"
+
+
+async def cmd_edit_character(args: str, context: CommandContext) -> str:
+    """
+    Open character editor UI.
+
+    Allows editing all fields of the current character including
+    description, personality, scenario, greetings, and advanced fields.
+
+    Usage: /edit
+
+    Returns:
+        Success message or error
+    """
+    if not context.show_character_editor_callback:
+        return "Error: Character editor UI not available"
+
+    if not context.character:
+        return "Error: No character loaded"
+
+    try:
+        # Call the app's show_character_editor method
+        await context.show_character_editor_callback()
+        return ""  # UI will handle feedback
+
+    except Exception as e:
+        return f"Error opening character editor: {e}"
+
+
+async def cmd_export_character(args: str, context: CommandContext) -> str:
+    """
+    Export current character to JSON or PNG format.
+
+    Exports the current character card in the specified format. PNG exports
+    include the avatar image with embedded character data. JSON exports are
+    plain text files containing the character data.
+
+    Usage:
+        /export-char json [filename]  - Export as JSON file
+        /export-char png [filename]   - Export as PNG file
+
+    Examples:
+        /export-char json             - Export to character_name.json
+        /export-char json my_char     - Export to my_char.json
+        /export-char png              - Export to character_name.png
+        /export-char png backup       - Export to backup.png
+
+    Returns:
+        Success message or error
+    """
+    from pathlib import Path
+    from PIL import Image
+    from tavern_cli.storage import character_export, config
+
+    if not context.character:
+        return "Error: No character loaded"
+
+    # Parse arguments
+    parts = args.strip().split(maxsplit=1)
+    if not parts:
+        return "Error: Please specify format (json or png)\n\nUsage: /export json|png [filename]"
+
+    export_format = parts[0].lower()
+    if export_format not in ['json', 'png']:
+        return f"Error: Unknown format '{export_format}'. Use 'json' or 'png'."
+
+    # Determine filename
+    if len(parts) > 1:
+        filename = parts[1].strip()
+    else:
+        # Use character name as default
+        filename = context.character.data.name.lower().replace(' ', '_')
+
+    # Ensure proper extension
+    if export_format == 'json' and not filename.endswith('.json'):
+        filename += '.json'
+    elif export_format == 'png' and not filename.endswith('.png'):
+        filename += '.png'
+
+    # Get export directory (use characters directory)
+    settings = config.load_settings()
+    export_dir = settings.data_dir / 'exports'
+    export_dir.mkdir(parents=True, exist_ok=True)
+    output_path = export_dir / filename
+
+    try:
+        if export_format == 'json':
+            # Export as JSON
+            character_export.export_character_json(context.character, output_path)
+            return f"✓ Exported character to: {output_path}"
+
+        else:  # png
+            # Need to load the original avatar image
+            # Get character path from context (we'll need to add this)
+            if not hasattr(context, 'character_path') or not context.character_path:
+                return "Error: Character path not available. Cannot export PNG."
+
+            # Load the avatar image
+            avatar_image = Image.open(context.character_path)
+
+            # Export as PNG
+            character_export.export_character_png(
+                context.character,
+                avatar_image,
+                output_path
+            )
+            return f"✓ Exported character to: {output_path}"
+
+    except character_export.CharacterExportError as e:
+        return f"Export failed: {e}"
+    except Exception as e:
+        return f"Export failed: {e}"
+
+
+async def cmd_prompts(args: str, context: CommandContext) -> str:
+    """
+    Manage prompt configuration.
+
+    List, toggle, or load preset prompt configurations.
+
+    Usage:
+        /prompts                  - List all prompt pieces and their status
+        /prompts toggle <name>    - Toggle a piece on/off
+        /prompts preset <name>    - Load a preset (default, minimal, detailed, roleplay)
+        /prompts list-presets     - List available presets
+
+    Examples:
+        /prompts                          - Show all pieces
+        /prompts toggle "Example Dialogue"  - Disable/enable examples
+        /prompts preset minimal           - Load minimal preset
+        /prompts list-presets             - Show available presets
+
+    Returns:
+        Prompt status or success message
+    """
+    from tavern_cli.prompt.manager import PromptManager, PromptManagerError
+
+    manager = PromptManager()
+
+    try:
+        # Parse subcommand
+        args = args.strip()
+
+        if not args or args == "list":
+            # List all pieces
+            manager.load_config()
+            pieces = manager.config.pieces
+
+            if not pieces:
+                return "No prompt pieces configured."
+
+            result = ["Prompt Pieces:\n"]
+            for piece in pieces:
+                status = "✓" if piece.enabled else "✗"
+                system_marker = " [system]" if piece.system_piece else ""
+                result.append(
+                    f"{status} {piece.name} ({piece.injection_depth.value}, priority {piece.priority}){system_marker}"
+                )
+
+            return "\n".join(result)
+
+        elif args.startswith("toggle "):
+            # Toggle a piece
+            piece_name = args[7:].strip().strip('"')
+            manager.load_config()
+
+            if manager.toggle_piece(piece_name):
+                manager.save_config()
+                piece = manager.get_piece(piece_name)
+                status = "enabled" if piece.enabled else "disabled"
+                return f"✓ '{piece_name}' {status}"
+            else:
+                return f"Error: Piece '{piece_name}' not found"
+
+        elif args.startswith("preset "):
+            # Load a preset
+            preset_name = args[7:].strip()
+
+            try:
+                manager.load_preset(preset_name)
+                manager.save_config()
+                return f"✓ Loaded '{preset_name}' preset"
+            except PromptManagerError as e:
+                return f"Error: {e}"
+
+        elif args == "list-presets":
+            # List presets
+            presets = manager.list_presets()
+            result = ["Available presets:\n"]
+            for preset in presets:
+                result.append(f"  • {preset}")
+            return "\n".join(result)
+
+        else:
+            return f"Unknown subcommand. Usage: /prompts [toggle|preset|list-presets]"
+
+    except Exception as e:
+        return f"Error: {e}"
+
+
+async def cmd_preview(args: str, context: CommandContext) -> str:
+    """
+    Preview the assembled prompt.
+
+    Shows how the final prompt will be constructed from the current
+    prompt pieces and character data.
+
+    Usage: /preview
+
+    Returns:
+        Assembled prompt preview
+    """
+    if not context.character:
+        return "Error: No character loaded"
+
+    # This is a simplified preview - full implementation would need
+    # to integrate with the prompt builder
+    from tavern_cli.prompt.manager import PromptManager
+
+    manager = PromptManager()
+    manager.load_config()
+
+    pieces = manager.get_enabled_pieces()
+
+    if not pieces:
+        return "No prompt pieces enabled."
+
+    result = ["Prompt Preview (enabled pieces in order):\n"]
+
+    for piece in pieces:
+        result.append(f"\n[{piece.name}] ({piece.role.value}, {piece.injection_depth.value}):")
+        result.append(f"{piece.content[:200]}{'...' if len(piece.content) > 200 else ''}")
+
+    result.append("\n\nNote: This is a template preview. Macros like {{char}} and {{user}} will be expanded at runtime.")
+
+    return "\n".join(result)
+
+
+async def cmd_sampling(args: str, context: CommandContext) -> str:
+    """
+    View or adjust sampling parameters.
+
+    Controls temperature, top_p, penalties, and other generation settings.
+
+    Usage:
+        /sampling                         - Show current settings
+        /sampling set <param> <value>     - Set a parameter
+        /sampling preset <name>           - Load a preset
+        /sampling list-presets            - List available presets
+
+    Parameters:
+        temperature (0.0-2.0)      - Randomness (higher = more creative)
+        max_tokens (1-32000)       - Maximum response length
+        top_p (0.0-1.0)            - Nucleus sampling threshold
+        frequency_penalty (-2 to 2) - Penalize repeated tokens
+        presence_penalty (-2 to 2)  - Penalize any repeated content
+
+    Presets:
+        creative       - High temperature (1.1) for variety
+        balanced       - Default settings (0.9)
+        precise        - Lower temperature (0.7) for focus
+        deterministic  - Very low temperature (0.1) for consistency
+
+    Examples:
+        /sampling                           - Show current settings
+        /sampling set temperature 1.2       - Set temperature to 1.2
+        /sampling set max_tokens 800        - Set max tokens to 800
+        /sampling preset creative           - Load creative preset
+        /sampling list-presets              - Show all presets
+
+    Returns:
+        Current settings or success message
+    """
+    from tavern_cli.storage import sampling_presets
+
+    args = args.strip()
+
+    if not args or args == "show":
+        # Show current settings
+        gen = context.settings.generation
+        result = ["Current Sampling Settings:\n"]
+        result.append(f"  temperature: {gen.temperature}")
+        result.append(f"  max_tokens: {gen.max_tokens}")
+        result.append(f"  top_p: {gen.top_p}")
+        result.append(f"  frequency_penalty: {gen.frequency_penalty}")
+        result.append(f"  presence_penalty: {gen.presence_penalty}")
+        return "\n".join(result)
+
+    elif args.startswith("set "):
+        # Set a parameter
+        parts = args[4:].strip().split(maxsplit=1)
+        if len(parts) != 2:
+            return "Error: Usage: /sampling set <parameter> <value>"
+
+        param_name = parts[0].lower()
+        try:
+            value = float(parts[1])
+        except ValueError:
+            return f"Error: Invalid value '{parts[1]}'. Must be a number."
+
+        # Update the parameter
+        gen = context.settings.generation
+        if param_name == "temperature":
+            if not 0.0 <= value <= 2.0:
+                return "Error: temperature must be between 0.0 and 2.0"
+            gen.temperature = value
+        elif param_name == "max_tokens":
+            if value < 1:
+                return "Error: max_tokens must be at least 1"
+            gen.max_tokens = int(value)
+        elif param_name == "top_p":
+            if not 0.0 <= value <= 1.0:
+                return "Error: top_p must be between 0.0 and 1.0"
+            gen.top_p = value
+        elif param_name == "frequency_penalty":
+            if not -2.0 <= value <= 2.0:
+                return "Error: frequency_penalty must be between -2.0 and 2.0"
+            gen.frequency_penalty = value
+        elif param_name == "presence_penalty":
+            if not -2.0 <= value <= 2.0:
+                return "Error: presence_penalty must be between -2.0 and 2.0"
+            gen.presence_penalty = value
+        else:
+            return f"Error: Unknown parameter '{param_name}'. Available: temperature, max_tokens, top_p, frequency_penalty, presence_penalty"
+
+        # Save settings
+        save_settings(context.settings)
+
+        # Update provider if callback available
+        if context.update_provider_callback:
+            context.update_provider_callback()
+
+        return f"✓ Set {param_name} = {value}"
+
+    elif args.startswith("preset "):
+        # Load a preset
+        preset_name = args[7:].strip()
+        preset = sampling_presets.get_preset(preset_name)
+
+        if preset is None:
+            available = ", ".join(sampling_presets.list_presets())
+            return f"Error: Unknown preset '{preset_name}'. Available: {available}"
+
+        gen_settings, ctx_settings = preset
+
+        # Update settings
+        context.settings.generation = gen_settings
+        context.settings.context = ctx_settings
+
+        # Save settings
+        save_settings(context.settings)
+
+        # Update provider if callback available
+        if context.update_provider_callback:
+            context.update_provider_callback()
+
+        return f"✓ Loaded '{preset_name}' preset\n\ntemperature: {gen_settings.temperature}, max_tokens: {gen_settings.max_tokens}, top_p: {gen_settings.top_p}"
+
+    elif args == "list-presets":
+        # List presets
+        presets = sampling_presets.list_presets()
+        result = ["Available sampling presets:\n"]
+        for preset in presets:
+            result.append(f"  • {preset}")
+        return "\n".join(result)
+
+    else:
+        return "Error: Unknown subcommand. Usage: /sampling [set|preset|list-presets]"
 
 
 async def cmd_regen(args: str, context: CommandContext) -> str:

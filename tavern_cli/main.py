@@ -174,7 +174,7 @@ def chat(
             click.echo(f"Loaded {len(messages)} messages.")
 
         # Start the chat UI
-        asyncio.run(start_chat(character, chat_file_path, metadata, messages))
+        asyncio.run(start_chat(character, char_path, chat_file_path, metadata, messages))
 
     except characters.CharacterStorageError as e:
         click.echo(f"Error loading character: {e}", err=True)
