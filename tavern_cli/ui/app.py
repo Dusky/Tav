@@ -288,6 +288,7 @@ class ChatApp(App):
         Binding("f1", "help", "Help", show=True),
         Binding("f2", "api_manager", "API Manager", show=True),
         Binding("f3", "prompt_manager", "Prompt Manager", show=True),
+        Binding("f4", "sampling_info", "Sampling", show=True),
     ]
 
     # Add command providers for Ctrl+P palette
@@ -510,6 +511,10 @@ class ChatApp(App):
         # Save user message
         await chats.save_message(self.chat_file_path, user_message)
 
+        # Show typing indicator
+        chat_display = self.query_one("#chat-display", ChatDisplay)
+        chat_display.show_typing_indicator(self.character.name)
+
         # Generate AI response
         await self._generate_response()
 
@@ -638,15 +643,27 @@ class ChatApp(App):
                 # Save to file
                 await chats.save_message(self.chat_file_path, char_message)
 
+            # Hide typing indicator
+            chat_display.hide_typing_indicator()
+
             # Update status bar and token count
             self._update_status_bar()
             self._update_token_count()
 
         except APIError as e:
-            # TODO: Display error in UI properly
+            # Hide typing indicator on error
+            chat_display = self.query_one("#chat-display", ChatDisplay)
+            chat_display.hide_typing_indicator()
+
+            # Display error to user
+            self.notify(f"API Error: {e}", severity="error", timeout=5.0)
             print(f"API Error: {e}")
 
         except Exception as e:
+            # Hide typing indicator on error
+            chat_display = self.query_one("#chat-display", ChatDisplay)
+            chat_display.hide_typing_indicator()
+
             # TODO: Display error in UI properly
             print(f"Unexpected error: {e}")
 
@@ -953,6 +970,36 @@ class ChatApp(App):
                 on_save=on_save
             )
         )
+
+    def action_sampling_info(self) -> None:
+        """Show current sampling settings."""
+        gen = self.settings.generation
+        info_lines = [
+            "Current Sampling Settings:",
+            "",
+            f"Temperature: {gen.temperature}",
+            f"  (Controls randomness: 0.0=deterministic, 2.0=very creative)",
+            "",
+            f"Top-P: {gen.top_p}",
+            f"  (Nucleus sampling: 0.0-1.0, lower=more focused)",
+            "",
+            f"Top-K: {gen.top_k}",
+            f"  (Limits vocabulary: 0=disabled, higher=more variety)",
+            "",
+            f"Max Tokens: {gen.max_tokens}",
+            f"  (Maximum response length)",
+            "",
+            "To change settings, use:",
+            "  • /sampling preset <creative|balanced|precise|deterministic>",
+            "  • /temperature <0.0-2.0>",
+            "  • /top-p <0.0-1.0>",
+            "  • /top-k <number>",
+            "  • /max-tokens <number>",
+            "",
+            "Or use Ctrl+P and search for 'sampling'",
+        ]
+
+        self.notify("\n".join(info_lines), severity="information", timeout=10.0)
 
     async def show_model_selector(self) -> None:
         """

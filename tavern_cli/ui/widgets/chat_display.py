@@ -6,6 +6,7 @@ swipes (alternative responses), including visual indicators and keyboard hints.
 
 Classes:
     MessageWidget: Widget for displaying a single message
+    TypingIndicator: Animated typing indicator widget
     ChatDisplay: Scrollable container for all chat messages
 """
 
@@ -205,6 +206,86 @@ class MessageWidget(Static):
         self.refresh()
 
 
+class TypingIndicator(Static):
+    """
+    Animated typing indicator widget.
+
+    Shows a cute animated "..." to indicate the AI is generating a response.
+    The animation cycles through different states to create a pulsing effect.
+
+    Example:
+        >>> indicator = TypingIndicator("Alice")
+        >>> indicator.show()
+        >>> # ... later ...
+        >>> indicator.hide()
+    """
+
+    def __init__(self, character_name: str = "AI", **kwargs):
+        """
+        Initialize the typing indicator.
+
+        Args:
+            character_name: Name of the AI character (for display)
+            **kwargs: Additional widget arguments
+        """
+        super().__init__("", **kwargs)
+        self.character_name = character_name
+        self.animation_state = 0
+        self._timer = None
+
+    def on_mount(self) -> None:
+        """Start the animation when mounted."""
+        self.start_animation()
+
+    def on_unmount(self) -> None:
+        """Stop the animation when unmounted."""
+        self.stop_animation()
+
+    def start_animation(self) -> None:
+        """Start the typing animation."""
+        self.animation_state = 0
+        self._update_display()
+        # Update every 0.5 seconds
+        self._timer = self.set_interval(0.5, self._animate)
+
+    def stop_animation(self) -> None:
+        """Stop the typing animation."""
+        if self._timer:
+            self._timer.stop()
+            self._timer = None
+
+    def _animate(self) -> None:
+        """Animate the typing indicator."""
+        self.animation_state = (self.animation_state + 1) % 4
+        self._update_display()
+
+    def _update_display(self) -> None:
+        """Update the display based on animation state."""
+        # Create different dot patterns
+        dots = [
+            "   ",
+            ".  ",
+            ".. ",
+            "..."
+        ]
+        dot_pattern = dots[self.animation_state]
+
+        # Create the display text
+        display_text = Text()
+        display_text.append(f"{self.character_name} is typing", style="dim italic")
+        display_text.append(dot_pattern, style="dim italic green")
+
+        # Update with a panel
+        panel = Panel(
+            display_text,
+            title=f"[dim green]{self.character_name}[/dim green]",
+            border_style="dim green",
+            padding=(0, 1)
+        )
+
+        self.update(panel)
+
+
 class ChatDisplay(VerticalScroll):
     """
     Scrollable container for displaying all chat messages.
@@ -233,6 +314,7 @@ class ChatDisplay(VerticalScroll):
         super().__init__(**kwargs)
         self.messages: list[Message] = []
         self.show_separators = show_separators
+        self._typing_indicator: TypingIndicator | None = None
 
     def add_message(self, message: Message) -> None:
         """
@@ -329,3 +411,32 @@ class ChatDisplay(VerticalScroll):
         """
         for child in list(self.children):
             child.remove()
+
+    def show_typing_indicator(self, character_name: str = "AI") -> None:
+        """
+        Show the typing indicator animation.
+
+        Args:
+            character_name: Name of the AI character typing
+
+        Example:
+            >>> display.show_typing_indicator("Alice")
+        """
+        # Remove existing indicator if present
+        self.hide_typing_indicator()
+
+        # Create and mount new indicator
+        self._typing_indicator = TypingIndicator(character_name, id="typing-indicator")
+        self.mount(self._typing_indicator)
+        self.scroll_end(animate=True)
+
+    def hide_typing_indicator(self) -> None:
+        """
+        Hide the typing indicator animation.
+
+        Example:
+            >>> display.hide_typing_indicator()
+        """
+        if self._typing_indicator and self._typing_indicator.is_mounted:
+            self._typing_indicator.remove()
+        self._typing_indicator = None

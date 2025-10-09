@@ -790,6 +790,9 @@ class APIManagerScreen(ModalScreen):
         # Only compatible endpoint is configurable
         compatible_endpoint = self.query_one("#compatible-endpoint-input", Input).value
         if compatible_endpoint:
+            # Ensure endpoint ends with /v1 for OpenAI compatibility
+            if not compatible_endpoint.endswith('/v1'):
+                compatible_endpoint = compatible_endpoint.rstrip('/') + '/v1'
             self.settings.api.compatible_endpoint = compatible_endpoint
 
     def _check_api_key(self, provider: str) -> bool:
