@@ -9,11 +9,13 @@ Classes:
     ChatDisplay: Scrollable container for all chat messages
 """
 
+import re
 from textual.widgets import Static
 from textual.containers import VerticalScroll
 from textual.app import ComposeResult
 from rich.text import Text
 from rich.panel import Panel
+from rich.markdown import Markdown
 from tavern_cli.models.message import Message
 
 
@@ -56,6 +58,86 @@ class MessageWidget(Static):
         self.is_last = is_last
         self.show_hints = show_hints
 
+    def _format_markdown(self, text: str) -> Text:
+        """
+        Format text with markdown-style syntax.
+
+        Supports:
+        - **bold** or __bold__
+        - *italic* or _italic_
+        - `code`
+        - ```code blocks```
+        - *action text* (asterisk actions like *smiles*)
+
+        Args:
+            text: Raw text with markdown formatting
+
+        Returns:
+            Rich Text object with formatting applied
+        """
+        result = Text()
+        pos = 0
+
+        # Pattern for markdown elements
+        # Order matters: code blocks first, then inline code, then bold, then italic
+        patterns = [
+            (r'```([^`]+)```', 'code_block'),  # Code blocks
+            (r'`([^`]+)`', 'code'),             # Inline code
+            (r'\*\*([^*]+)\*\*', 'bold'),       # Bold **text**
+            (r'__([^_]+)__', 'bold'),           # Bold __text__
+            (r'\*([^*]+)\*', 'italic'),         # Italic *text* or action
+            (r'_([^_]+)_', 'italic'),           # Italic _text_
+        ]
+
+        # Combined pattern
+        combined_pattern = '|'.join(f'({p})' for p, _ in patterns)
+
+        for match in re.finditer(combined_pattern, text):
+            # Add text before match
+            if match.start() > pos:
+                result.append(text[pos:match.start()])
+
+            # Determine which pattern matched
+            matched_text = match.group(0)
+            inner_text = None
+            style = None
+
+            # Code block
+            if matched_text.startswith('```'):
+                inner_text = match.group(1)
+                if inner_text:
+                    result.append(inner_text, style="bold on #2d2d2d")
+            # Inline code
+            elif matched_text.startswith('`'):
+                inner_text = match.group(4) or match.group(5)
+                if inner_text:
+                    result.append(inner_text, style="bold cyan on #2d2d2d")
+            # Bold
+            elif matched_text.startswith('**') or matched_text.startswith('__'):
+                inner_text = match.group(7) or match.group(9)
+                if inner_text:
+                    result.append(inner_text, style="bold")
+            # Italic (could be action text if between asterisks)
+            elif matched_text.startswith('*'):
+                inner_text = match.group(11)
+                # Check if this looks like an action (lowercase verb or description)
+                if inner_text and (inner_text[0].islower() or ' ' in inner_text):
+                    result.append(inner_text, style="italic magenta")
+                elif inner_text:
+                    result.append(inner_text, style="italic")
+            elif matched_text.startswith('_'):
+                inner_text = match.group(13)
+                if inner_text:
+                    result.append(inner_text, style="italic")
+
+            pos = match.end()
+
+        # Add remaining text
+        if pos < len(text):
+            result.append(text[pos:])
+
+        return result
+
     def render(self) -> Panel:
         """
         Render the message as a Rich Panel.
@@ -70,11 +152,8 @@ class MessageWidget(Static):
         # Get the active swipe text
         text_content = self.message.get_active_swipe()
 
-        # Build the display text
-        display_text = Text()
-
-        # Add message content
-        display_text.append(text_content)
+        # Format markdown in the message
+        display_text = self._format_markdown(text_content)
 
         # Add swipe indicator if multiple swipes exist
         swipe_count = self.message.get_swipe_count()
@@ -135,6 +214,7 @@ class ChatDisplay(VerticalScroll):
 
     Attributes:
         messages: List of Message instances being displayed
+        show_separators: Whether to show separators between messages
 
     Example:
         >>> display = ChatDisplay()
@@ -142,15 +222,17 @@ class ChatDisplay(VerticalScroll):
         >>> display.scroll_to_bottom()
     """
 
-    def __init__(self, **kwargs):
+    def __init__(self, show_separators: bool = False, **kwargs):
         """
         Initialize the chat display container.
 
         Args:
+            show_separators: Whether to show separators between messages
             **kwargs: Additional container arguments
         """
         super().__init__(**kwargs)
         self.messages: list[Message] = []
+        self.show_separators = show_separators
 
     def add_message(self, message: Message) -> None:
         """
@@ -209,6 +291,11 @@ class ChatDisplay(VerticalScroll):
                 show_hints=show_hints
             )
             self.mount(widget)
+
+            # Add separator between messages if enabled
+            if self.show_separators and not is_last:
+                separator = Static("", classes="message-separator")
+                self.mount(separator)
 
         # Scroll to bottom to show latest message
         self.scroll_end(animate=False)

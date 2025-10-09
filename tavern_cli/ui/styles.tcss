@@ -1,0 +1,798 @@
+/*
+Tav - Textual CSS Styles
+
+This file contains comprehensive styling for all Tav widgets and screens.
+Themes can override color variables, while structure and spacing remain consistent.
+
+CSS Variables (overridable by themes):
+  $background - Main background color
+  $surface - Secondary background (panels, cards)
+  $primary - Primary accent color
+  $secondary - Secondary accent
+  $text - Primary text color
+  $text-muted - Dimmed/secondary text
+  $border - Border color
+  $border-active - Border when focused
+  $success, $warning, $error, $info - Semantic colors
+*/
+
+/* === Global Styles === */
+
+Screen {
+    background: $background;
+    color: $text;
+}
+
+/* === Status Bar === */
+
+StatusBar {
+    dock: top;
+    height: 3;
+    background: $surface;
+    color: $text-muted;
+    border-bottom: solid $border;
+    padding: 0 2;
+}
+
+StatusBar > .status-left {
+    width: 1fr;
+    content-align: left middle;
+}
+
+StatusBar > .status-right {
+    width: auto;
+    content-align: right middle;
+}
+
+StatusBar .token-normal {
+    color: $success;
+}
+
+StatusBar .token-warning {
+    color: $warning;
+}
+
+StatusBar .token-critical {
+    color: $error;
+    text-style: bold;
+}
+
+StatusBar .divider {
+    color: $border;
+}
+
+StatusBar .generating {
+    /* Pulsing animation during generation */
+    text-style: bold;
+    color: $primary;
+}
+
+/* === Chat Display === */
+
+ChatDisplay {
+    height: 1fr;
+    background: $background;
+    padding: 1 2;
+    overflow-y: scroll;
+}
+
+ChatDisplay .message {
+    margin-bottom: 1;
+    padding: 1;
+    border: none;
+}
+
+ChatDisplay .message-user {
+    background: $user-message-bg;
+    color: $user-message-text;
+}
+
+ChatDisplay .message-ai {
+    background: $ai-message-bg;
+    color: $ai-message-text;
+}
+
+ChatDisplay .message-sender {
+    text-style: bold;
+    color: $primary;
+}
+
+ChatDisplay .message-timestamp {
+    color: $text-muted;
+    text-style: italic;
+}
+
+ChatDisplay .message-content {
+    margin-top: 1;
+}
+
+ChatDisplay .message-separator {
+    height: 1;
+    background: $border;
+    margin: 1 0;
+}
+
+/* Message formatting */
+
+ChatDisplay .markdown-bold {
+    text-style: bold;
+}
+
+ChatDisplay .markdown-italic {
+    text-style: italic;
+}
+
+ChatDisplay .markdown-code {
+    background: $code-bg;
+    color: $code-text;
+    text-style: bold;
+}
+
+ChatDisplay .action-text {
+    color: $action-text;
+    text-style: italic;
+}
+
+ChatDisplay .code-block {
+    background: $code-bg;
+    color: $code-text;
+    padding: 1;
+    margin: 1 0;
+    border: solid $border;
+}
+
+/* === Message Input === */
+
+MessageInput {
+    dock: bottom;
+    height: auto;
+    min-height: 5;
+    max-height: 15;
+    background: $surface;
+    border-top: solid $border;
+    padding: 1 2;
+}
+
+MessageInput Input, MessageInput TextArea {
+    background: $background;
+    color: $text;
+    border: solid $border;
+}
+
+MessageInput Input:focus, MessageInput TextArea:focus {
+    border: solid $border-active;
+}
+
+MessageInput .placeholder {
+    color: $text-muted;
+    text-style: italic;
+}
+
+MessageInput .char-count {
+    color: $text-muted;
+    text-align: right;
+}
+
+/* === Buttons === */
+
+Button {
+    min-width: 10;
+    height: 3;
+    margin: 0 1;
+    background: $surface;
+    color: $text;
+    border: solid $border;
+}
+
+Button:hover {
+    background: $primary;
+    color: $background;
+    border: solid $primary;
+}
+
+Button:focus {
+    border: solid $border-active;
+}
+
+Button.-primary {
+    background: $primary;
+    color: $background;
+}
+
+Button.-secondary {
+    background: $secondary;
+    color: $background;
+}
+
+Button.-success {
+    background: $success;
+    color: $background;
+}
+
+Button.-warning {
+    background: $warning;
+    color: $background;
+}
+
+Button.-error {
+    background: $error;
+    color: $background;
+}
+
+/* === Containers === */
+
+Container {
+    background: $background;
+}
+
+Vertical {
+    background: transparent;
+}
+
+Horizontal {
+    background: transparent;
+}
+
+/* === Help Screen === */
+
+HelpScreen {
+    align: center middle;
+}
+
+#help-container {
+    width: 90;
+    height: auto;
+    max-height: 90%;
+    background: $surface;
+    border: thick $primary;
+    padding: 1 2;
+}
+
+#help-title {
+    text-align: center;
+    text-style: bold;
+    color: $primary;
+    margin-bottom: 1;
+}
+
+.help-section {
+    margin-bottom: 1;
+}
+
+.section-title {
+    text-style: bold;
+    color: $primary;
+    margin-bottom: 0;
+}
+
+.help-item {
+    padding-left: 2;
+    color: $text;
+}
+
+.help-key {
+    color: $success;
+    text-style: bold;
+}
+
+.help-command {
+    color: $warning;
+    text-style: bold;
+}
+
+/* === Character Select Screen === */
+
+CharacterSelectScreen {
+    align: center middle;
+}
+
+#select-container {
+    width: 100;
+    height: 35;
+    background: $surface;
+    border: thick $primary;
+}
+
+#title {
+    dock: top;
+    height: 3;
+    content-align: center middle;
+    text-style: bold;
+    background: $primary;
+    color: $background;
+}
+
+#left-panel {
+    width: 45;
+    height: 1fr;
+    border-right: solid $border;
+    background: $background;
+}
+
+#right-panel {
+    width: 1fr;
+    height: 1fr;
+    padding: 1 2;
+    background: $background;
+}
+
+#search-container {
+    height: 3;
+    padding: 0 1;
+    background: $surface;
+}
+
+#search-input {
+    margin: 1 0;
+    background: $background;
+    color: $text;
+    border: solid $border;
+}
+
+#search-input:focus {
+    border: solid $border-active;
+}
+
+#character-list {
+    height: 1fr;
+    background: $background;
+}
+
+#character-list > ListItem {
+    background: $background;
+    color: $text;
+}
+
+#character-list > ListItem:hover {
+    background: $surface;
+}
+
+#character-list > .--highlight {
+    background: $primary;
+    color: $background;
+}
+
+#preview-title {
+    text-style: bold;
+    color: $primary;
+    margin-bottom: 1;
+}
+
+#preview-content {
+    height: 1fr;
+    color: $text;
+}
+
+.character-tag {
+    background: $secondary;
+    color: $background;
+    padding: 0 1;
+    margin: 0 1;
+}
+
+#footer {
+    dock: bottom;
+    height: 1;
+    background: $surface;
+    content-align: center middle;
+    color: $text-muted;
+}
+
+/* === Settings Screen === */
+
+SettingsScreen {
+    align: center middle;
+}
+
+#settings-container {
+    width: 80;
+    height: auto;
+    max-height: 90%;
+    background: $surface;
+    border: thick $primary;
+    padding: 1 2;
+}
+
+#settings-title {
+    text-align: center;
+    text-style: bold;
+    color: $primary;
+    margin-bottom: 1;
+}
+
+.settings-group {
+    margin-bottom: 1;
+    border: solid $border;
+    padding: 1;
+    background: $background;
+}
+
+.group-title {
+    text-style: bold;
+    color: $primary;
+    margin-bottom: 1;
+}
+
+.setting-row {
+    height: auto;
+    margin-bottom: 1;
+}
+
+.setting-label {
+    width: 25;
+    content-align: left middle;
+    color: $text;
+}
+
+.setting-input {
+    width: 1fr;
+}
+
+.setting-input Input, .setting-input Select {
+    background: $background;
+    color: $text;
+    border: solid $border;
+}
+
+.setting-input Input:focus, .setting-input Select:focus {
+    border: solid $border-active;
+}
+
+#button-row {
+    height: 3;
+    margin-top: 1;
+    align: center middle;
+}
+
+.error-text {
+    color: $error;
+    text-align: center;
+    margin-top: 1;
+}
+
+/* === Loading Spinner === */
+
+.spinner {
+    width: auto;
+    height: auto;
+    content-align: center middle;
+}
+
+.spinner-text {
+    color: $primary;
+    text-style: bold;
+}
+
+/* === Toast Notifications === */
+
+.toast {
+    width: 50;
+    height: 3;
+    background: $surface;
+    border: solid $border;
+    padding: 0 2;
+    align: center middle;
+}
+
+.toast-success {
+    background: $success;
+    color: $background;
+}
+
+.toast-warning {
+    background: $warning;
+    color: $background;
+}
+
+.toast-error {
+    background: $error;
+    color: $background;
+}
+
+.toast-info {
+    background: $info;
+    color: $background;
+}
+
+/* === Character Card Widget === */
+
+CharacterCard {
+    width: auto;
+    height: auto;
+    background: $surface;
+    border: solid $border;
+    padding: 2;
+}
+
+CharacterCard .card-header {
+    text-align: center;
+    text-style: bold;
+    color: $primary;
+    margin-bottom: 1;
+}
+
+CharacterCard .card-section {
+    margin-bottom: 1;
+}
+
+CharacterCard .section-label {
+    text-style: bold;
+    color: $text;
+}
+
+CharacterCard .section-value {
+    color: $text-muted;
+    margin-left: 2;
+}
+
+CharacterCard .tag-list {
+    margin-top: 1;
+}
+
+CharacterCard .tag {
+    background: $secondary;
+    color: $background;
+    padding: 0 1;
+    margin: 0 1;
+}
+
+CharacterCard .stat {
+    color: $text-muted;
+}
+
+/* === Progress Bar === */
+
+ProgressBar {
+    height: 1;
+    background: $surface;
+    border: none;
+}
+
+ProgressBar > .bar {
+    background: $primary;
+}
+
+ProgressBar > .bar--indeterminate {
+    background: $primary;
+}
+
+/* === Tabs === */
+
+Tabs {
+    background: $surface;
+}
+
+Tabs Tab {
+    background: $background;
+    color: $text;
+    border: solid $border;
+}
+
+Tabs Tab:hover {
+    background: $surface;
+}
+
+Tabs Tab.-active {
+    background: $primary;
+    color: $background;
+}
+
+/* === DataTable === */
+
+DataTable {
+    background: $background;
+    color: $text;
+}
+
+DataTable > .datatable--header {
+    background: $surface;
+    color: $text;
+    text-style: bold;
+}
+
+DataTable > .datatable--cursor {
+    background: $primary;
+    color: $background;
+}
+
+/* === Select === */
+
+Select {
+    background: $background;
+    color: $text;
+    border: solid $border;
+}
+
+Select:focus {
+    border: solid $border-active;
+}
+
+Select > SelectCurrent {
+    background: $background;
+    color: $text;
+}
+
+Select > SelectOverlay {
+    background: $surface;
+    border: solid $border-active;
+}
+
+SelectOption {
+    background: $background;
+    color: $text;
+}
+
+SelectOption:hover {
+    background: $primary;
+    color: $background;
+}
+
+/* === Input === */
+
+Input {
+    background: $background;
+    color: $text;
+    border: solid $border;
+}
+
+Input:focus {
+    border: solid $border-active;
+}
+
+Input.-invalid {
+    border: solid $error;
+}
+
+/* === Label === */
+
+Label {
+    color: $text;
+}
+
+Label.-muted {
+    color: $text-muted;
+}
+
+/* === Static === */
+
+Static {
+    color: $text;
+}
+
+Static.-muted {
+    color: $text-muted;
+}
+
+Static.-primary {
+    color: $primary;
+}
+
+Static.-success {
+    color: $success;
+}
+
+Static.-warning {
+    color: $warning;
+}
+
+Static.-error {
+    color: $error;
+}
+
+/* === Scrollbar === */
+
+ScrollBar {
+    background: $surface;
+}
+
+ScrollBar > .scrollbar--thumb {
+    background: $border;
+}
+
+ScrollBar > .scrollbar--thumb:hover {
+    background: $primary;
+}
+
+/* === ListView === */
+
+ListView {
+    background: $background;
+    border: none;
+}
+
+ListView > ListItem {
+    background: $background;
+    color: $text;
+    padding: 0 1;
+}
+
+ListView > ListItem:hover {
+    background: $surface;
+}
+
+ListView > .--highlight {
+    background: $primary;
+    color: $background;
+}
+
+/* === Animations === */
+
+@keyframes fade-in {
+    0% {
+        opacity: 0;
+    }
+    100% {
+        opacity: 1;
+    }
+}
+
+@keyframes slide-in-bottom {
+    0% {
+        offset-y: 2;
+        opacity: 0;
+    }
+    100% {
+        offset-y: 0;
+        opacity: 1;
+    }
+}
+
+@keyframes pulse {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.5;
+    }
+}
+
+.fade-in {
+    animation: fade-in 0.3s;
+}
+
+.slide-in {
+    animation: slide-in-bottom 0.3s;
+}
+
+.pulse {
+    animation: pulse 1.5s infinite;
+}
+
+/* === Responsive Layout === */
+
+/* Small terminals (< 80 columns) */
+@media (max-width: 79) {
+    #select-container {
+        width: 100%;
+    }
+
+    #settings-container {
+        width: 100%;
+    }
+
+    #help-container {
+        width: 100%;
+    }
+}
+
+/* Medium terminals (80-120 columns) */
+@media (min-width: 80) and (max-width: 120) {
+    #select-container {
+        width: 90;
+    }
+
+    #settings-container {
+        width: 70;
+    }
+}
+
+/* Large terminals (> 120 columns) */
+@media (min-width: 121) {
+    #select-container {
+        width: 100;
+    }
+
+    #settings-container {
+        width: 80;
+    }
+}

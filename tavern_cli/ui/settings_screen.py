@@ -223,6 +223,20 @@ class SettingsScreen(ModalScreen):
                         classes="setting-input"
                     )
 
+                with Horizontal(classes="setting-row"):
+                    yield Label("Theme:", classes="setting-label")
+                    # Get Textual's built-in themes
+                    from textual.theme import BUILTIN_THEMES
+                    available_themes = sorted(list(BUILTIN_THEMES.keys()))
+                    # Create (display_name, value) tuples for Select widget
+                    theme_options = [(name, name) for name in available_themes]
+                    yield Select(
+                        theme_options,
+                        value=self.settings.theme,
+                        id="theme-select",
+                        classes="setting-input"
+                    )
+
             # Error message
             if self.error_message:
                 yield Static(self.error_message, classes="error-text")
@@ -265,6 +279,7 @@ class SettingsScreen(ModalScreen):
                 return
 
             self.settings.user_name = self.query_one("#username-input", Input).value.strip()
+            self.settings.theme = self.query_one("#theme-select", Select).value
 
             # Validate settings
             if not self.settings.api.model:

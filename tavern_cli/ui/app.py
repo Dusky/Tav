@@ -154,6 +154,21 @@ class ChatApp(App):
 
         return create_provider(self.settings.api, self.settings.generation)
 
+    async def _reload_theme(self) -> None:
+        """
+        Reload and apply the theme from settings.
+
+        This allows instant theme switching without app restart.
+        """
+        # Reload settings to get the new theme
+        self.settings = config.load_settings()
+
+        # Apply the theme using Textual's built-in system (validate first)
+        if self.settings.theme in self.available_themes:
+            self.theme = self.settings.theme
+        else:
+            self.theme = "textual-dark"
+
     def compose(self) -> ComposeResult:
         """
         Create the UI layout.
@@ -191,6 +206,16 @@ class ChatApp(App):
         Displays existing chat history or shows the character's first message
         if this is a new chat.
         """
+        # Set theme from settings (validate it's a Textual theme)
+        if self.settings.theme in self.available_themes:
+            self.theme = self.settings.theme
+        else:
+            # Fall back to textual-dark if saved theme is invalid
+            self.theme = "textual-dark"
+            # Update settings to valid theme
+            self.settings.theme = "textual-dark"
+            config.save_settings(self.settings)
+
         chat_display = self.query_one("#chat-display", ChatDisplay)
 
         # Display existing messages
@@ -287,7 +312,8 @@ class ChatApp(App):
             character=self.character,
             metadata=self.metadata,
             regenerate_callback=self._generate_response,
-            clear_chat_callback=self._clear_chat
+            clear_chat_callback=self._clear_chat,
+            reload_theme_callback=self._reload_theme
         )
 
         # Execute command

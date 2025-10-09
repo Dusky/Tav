@@ -21,6 +21,7 @@ from tavern_cli.api.factory import get_available_providers, create_provider
 from tavern_cli.storage.config import AppSettings, save_settings
 from tavern_cli.storage.export import export_markdown, export_text, export_json, get_export_filename
 from tavern_cli.utils.tokenizers import count_messages_tokens, estimate_token_limit
+from tavern_cli.ui.themes import ThemeManager
 
 
 @dataclass
@@ -48,6 +49,7 @@ class CommandContext:
     metadata: Optional[Any] = None
     regenerate_callback: Optional[Callable] = None
     clear_chat_callback: Optional[Callable] = None
+    reload_theme_callback: Optional[Callable] = None
 
 
 class CommandRegistry:
@@ -75,6 +77,8 @@ class CommandRegistry:
         self.commands["endpoint"] = cmd_endpoint
         self.commands["providers"] = cmd_providers
         self.commands["models"] = cmd_models
+        self.commands["theme"] = cmd_theme
+        self.commands["themes"] = cmd_themes
         self.commands["help"] = cmd_help
         self.commands["regen"] = cmd_regen
         self.commands["regenerate"] = cmd_regen  # Alias
@@ -154,6 +158,10 @@ Provider Management:
   /providers            List available providers
   /models               List models for current provider
 
+Theme Management:
+  /theme <name>         Switch UI theme
+  /themes               List available themes
+
 Chat Management:
   /regen                Regenerate last AI response (new swipe)
   /retry                Retry generating last response (same swipe)
@@ -167,6 +175,7 @@ Information:
 Examples:
   /provider anthropic
   /model claude-3-sonnet-20240229
+  /theme cyberpunk
   /regen
   /export markdown
   /stats
@@ -541,3 +550,67 @@ async def cmd_clear(args: str, context: CommandContext) -> str:
         return "✓ Starting fresh chat. Previous chat has been saved."
     except Exception as e:
         return f"Error clearing chat: {e}"
+
+
+async def cmd_theme(args: str, context: CommandContext) -> str:
+    """
+    Switch UI theme.
+
+    Usage: /theme <name>
+
+    Args:
+        args: Theme name (e.g., textual-dark, gruvbox, nord, dracula)
+        context: Command context
+
+    Returns:
+        Success or error message
+    """
+    if not args:
+        return "Error: Please specify a theme. Usage: /theme <name>\nUse /themes to see available themes."
+
+    theme_name = args.strip().lower().replace(" ", "-")
+
+    # Get available Textual themes from the BUILTIN_THEMES constant
+    from textual.theme import BUILTIN_THEMES
+    available_themes = list(BUILTIN_THEMES.keys())
+
+    # Check if theme exists
+    if theme_name not in available_themes:
+        return f"Error: Unknown theme '{theme_name}'. Use /themes to see available themes."
+
+    # Update settings
+    old_theme = context.settings.theme
+    context.settings.theme = theme_name
+
+    try:
+        # Save settings
+        save_settings(context.settings)
+
+        # Apply theme immediately if callback is available
+        if context.reload_theme_callback:
+            await context.reload_theme_callback()
+            return f"✓ Theme set to: {theme_name}"
+        else:
+            return f"✓ Theme set to: {theme_name}\nRestart the app to see changes."
+
+    except Exception as e:
+        context.settings.theme = old_theme
+        return f"Error setting theme: {e}"
+
+
+async def cmd_themes(args: str, context: CommandContext) -> str:
+    """
+    List available themes.
+
+    Usage: /themes
+    """
+    from textual.theme import BUILTIN_THEMES
+    available_themes = sorted(list(BUILTIN_THEMES.keys()))
+    current = context.settings.theme
+
+    lines = ["Available Textual themes:"]
+    for theme_name in available_themes:
+        marker = " (current)" if theme_name == current else ""
+        lines.append(f"  • {theme_name}{marker}")
+
+    return "\n".join(lines)

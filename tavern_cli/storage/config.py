@@ -249,7 +249,7 @@ class AppSettings(BaseModel):
         lorebook: Lorebook matching settings
         data_directory: Where to store characters, chats, etc.
         user_name: User's display name in chats
-        theme: UI theme ("dark" or "light")
+        theme: UI theme name (e.g., "textual-dark", "gruvbox", "nord", "dracula")
         debug: Enable debug logging
         autosave_interval: Seconds between autosaves (0 = after each message)
 
@@ -284,8 +284,8 @@ class AppSettings(BaseModel):
         description="User's display name in chats"
     )
     theme: str = Field(
-        default="dark",
-        description="UI theme: dark | light"
+        default="textual-dark",
+        description="UI theme name (e.g., textual-dark, gruvbox, nord, dracula). See /themes for all available themes."
     )
     debug: bool = Field(
         default=False,

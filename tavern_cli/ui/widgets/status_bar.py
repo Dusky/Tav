@@ -60,6 +60,7 @@ class StatusBar(Widget):
     swipe_current = reactive(0)
     swipe_total = reactive(0)
     show_time = reactive(True)
+    is_generating = reactive(False)
 
     def __init__(
         self,
@@ -92,31 +93,41 @@ class StatusBar(Widget):
         """
         parts = []
 
-        # Provider and model
-        parts.append(Text(f"{self.provider_name}: ", style="bold cyan"))
-        parts.append(Text(f"{self.model_name}", style="cyan"))
+        # Provider and model with icon
+        if self.is_generating:
+            parts.append(Text("◆ ", style="bold cyan blink"))
+            parts.append(Text(f"{self.provider_name}: ", style="bold cyan"))
+            parts.append(Text(f"{self.model_name} ", style="cyan"))
+            parts.append(Text("[GENERATING...]", style="bold green blink"))
+        else:
+            parts.append(Text("◆ ", style="bold cyan"))
+            parts.append(Text(f"{self.provider_name}: ", style="bold cyan"))
+            parts.append(Text(f"{self.model_name}", style="cyan"))
 
         # Separator
-        parts.append(Text(" | ", style="dim"))
+        parts.append(Text(" │ ", style="dim"))
 
-        # Tokens with color coding
+        # Tokens with color coding and icon
         token_text, token_style = self._format_tokens()
         parts.append(token_text)
 
         # Lorebook info (if active)
         if self.lorebook_count > 0:
-            parts.append(Text(" | ", style="dim"))
-            parts.append(Text(f"WI: {self.lorebook_count}", style="green"))
+            parts.append(Text(" │ ", style="dim"))
+            parts.append(Text("◈ ", style="green"))
+            parts.append(Text(f"World: {self.lorebook_count}", style="green"))
 
         # Swipe info (if multiple swipes)
         if self.swipe_total > 1:
-            parts.append(Text(" | ", style="dim"))
-            parts.append(Text(f"Swipe: {self.swipe_current}/{self.swipe_total}", style="magenta"))
+            parts.append(Text(" │ ", style="dim"))
+            parts.append(Text("⟳ ", style="magenta"))
+            parts.append(Text(f"{self.swipe_current}/{self.swipe_total}", style="magenta"))
 
         # Time (if enabled)
         if self.show_time:
             current_time = datetime.now().strftime("%H:%M")
-            parts.append(Text(" | ", style="dim"))
+            parts.append(Text(" │ ", style="dim"))
+            parts.append(Text("⏰ ", style="dim"))
             parts.append(Text(current_time, style="dim"))
 
         # Combine all parts
@@ -139,16 +150,20 @@ class StatusBar(Widget):
         else:
             percentage = 0
 
-        # Determine color based on usage
+        # Determine color and icon based on usage
         if percentage < 50:
             style = "green"
+            icon = "●"
         elif percentage < 80:
             style = "yellow"
+            icon = "◐"
         else:
             style = "red bold"
+            icon = "◉"
 
         # Format text
         text = Text()
+        text.append(f"{icon} ", style=style)
         text.append("Tokens: ", style="bold")
         text.append(f"{self.tokens_used:,}", style=style)
         text.append("/", style="dim")
@@ -218,3 +233,12 @@ class StatusBar(Widget):
             True if tokens are > 80% of max
         """
         return self.get_token_usage_percentage() > 80
+
+    def set_generating(self, generating: bool) -> None:
+        """
+        Set generation status.
+
+        Args:
+            generating: True if AI is currently generating
+        """
+        self.is_generating = generating
