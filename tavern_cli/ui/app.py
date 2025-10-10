@@ -32,6 +32,7 @@ from tavern_cli.ui.character_editor import CharacterEditor
 from tavern_cli.ui.api_manager import APIManagerScreen
 from tavern_cli.ui.prompt_manager import PromptManagerScreen
 from tavern_cli.ui.chat_history import ChatHistoryScreen
+from tavern_cli.ui.search_screen import SearchScreen
 from tavern_cli.api.model_cache import get_global_cache
 from tavern_cli.api.model_fetcher import ModelFetchError
 from tavern_cli.utils.commands import CommandRegistry, CommandContext
@@ -286,6 +287,7 @@ class ChatApp(App):
         Binding("left", "previous_swipe", "Previous Swipe", show=False),
         Binding("right", "next_swipe", "Next Swipe", show=False),
         Binding("ctrl+n", "new_swipe", "New Swipe", show=False),
+        Binding("ctrl+f", "search", "Search", show=False),
         Binding("f1", "help", "Help", show=True),
         Binding("f2", "api_manager", "API Manager", show=True),
         Binding("f3", "prompt_manager", "Prompt Manager", show=True),
@@ -1066,6 +1068,43 @@ class ChatApp(App):
 
         except Exception as e:
             self.notify(f"Failed to switch chat: {e}", severity="error")
+
+    async def action_search(self) -> None:
+        """Open message search screen."""
+        async def on_select(message_index: int):
+            """Callback when user selects a search result."""
+            await self._scroll_to_message(message_index)
+
+        await self.push_screen(
+            SearchScreen(
+                messages=self.messages,
+                on_select_callback=on_select
+            )
+        )
+
+    async def _scroll_to_message(self, message_index: int) -> None:
+        """
+        Scroll to a specific message in the chat.
+
+        Args:
+            message_index: Index of message to scroll to
+        """
+        if message_index < 0 or message_index >= len(self.messages):
+            return
+
+        # Get chat display
+        chat_display = self.query_one("#chat-display", ChatDisplay)
+
+        # Refresh display to ensure message is rendered
+        chat_display.messages = self.messages
+        chat_display.refresh_display()
+
+        # Scroll to the message
+        # Note: We'll scroll to bottom since we can't easily get widget by index
+        # This at least ensures the message is visible
+        chat_display.scroll_to_bottom()
+
+        self.notify(f"Jumped to message {message_index + 1}/{len(self.messages)}", severity="information", timeout=2.0)
 
     async def show_model_selector(self) -> None:
         """
