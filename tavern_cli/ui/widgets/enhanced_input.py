@@ -61,8 +61,8 @@ class EnhancedInput(TextArea):
 
         super().__init__(**kwargs)
 
-        # Input history
-        self.history: list[str] = []
+        # Input history (use different name to avoid conflict with TextArea.history)
+        self.input_history: list[str] = []
         self.history_index: int = -1
         self.current_draft: str = ""
 
@@ -114,8 +114,8 @@ class EnhancedInput(TextArea):
             return
 
         # Add to history (don't add duplicates of last message)
-        if not self.history or self.history[-1] != text:
-            self.history.append(text)
+        if not self.input_history or self.input_history[-1] != text:
+            self.input_history.append(text)
 
         # Reset history navigation
         self.history_index = -1
@@ -129,18 +129,18 @@ class EnhancedInput(TextArea):
 
     def _history_previous(self) -> None:
         """Navigate to previous message in history."""
-        if not self.history:
+        if not self.input_history:
             return
 
         # First time browsing history - save current draft
         if self.history_index == -1:
             self.current_draft = self.text
-            self.history_index = len(self.history)
+            self.history_index = len(self.input_history)
 
         # Move to previous item
         if self.history_index > 0:
             self.history_index -= 1
-            self.load_text(self.history[self.history_index])
+            self.load_text(self.input_history[self.history_index])
 
     def _history_next(self) -> None:
         """Navigate to next message in history."""
@@ -151,11 +151,11 @@ class EnhancedInput(TextArea):
         self.history_index += 1
 
         # Back to current draft
-        if self.history_index >= len(self.history):
+        if self.history_index >= len(self.input_history):
             self.history_index = -1
             self.load_text(self.current_draft)
         else:
-            self.load_text(self.history[self.history_index])
+            self.load_text(self.input_history[self.history_index])
 
     def get_stats(self) -> dict[str, int]:
         """
