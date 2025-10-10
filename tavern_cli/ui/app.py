@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional
 from textual.app import App, ComposeResult
 from textual.containers import Container, Vertical, Horizontal
-from textual.widgets import Header, Footer, Static, Input
+from textual.widgets import Header, Footer, Static
 from textual.binding import Binding
 from textual.command import Provider, Hit
 from textual import events
@@ -25,7 +25,7 @@ from tavern_cli.storage import chats, config, lorebooks
 from tavern_cli.api.base import APIError, APIProvider
 from tavern_cli.api.factory import create_provider
 from tavern_cli.prompt.builder import PromptBuilder
-from tavern_cli.ui.widgets import ChatDisplay, StatusBar
+from tavern_cli.ui.widgets import ChatDisplay, StatusBar, EnhancedInput
 from tavern_cli.ui.help_screen import HelpScreen
 from tavern_cli.ui.model_selector import ModelSelector
 from tavern_cli.ui.character_editor import CharacterEditor
@@ -411,10 +411,7 @@ class ChatApp(App):
 
         # Input area
         with Container(id="input-container"):
-            yield Input(
-                placeholder="Type your message and press Enter...",
-                id="message-input"
-            )
+            yield EnhancedInput(id="message-input")
 
         yield Footer()
 
@@ -464,32 +461,26 @@ class ChatApp(App):
         self._update_token_count()
 
         # Focus the input field
-        message_input = self.query_one("#message-input", Input)
+        message_input = self.query_one("#message-input", EnhancedInput)
         message_input.focus()
 
-    async def on_input_submitted(self, event: Input.Submitted) -> None:
+    async def on_enhanced_input_submitted(self, event: EnhancedInput.Submitted) -> None:
         """
         Handle user submitting a message.
 
         Args:
-            event: Input submission event
+            event: Input submission event from EnhancedInput
         """
         # Don't process if currently generating
         if self.is_generating:
             return
 
-        # Get the input widget
-        message_input = self.query_one("#message-input", Input)
+        # Get message text (already stripped by EnhancedInput)
+        user_text = event.value
 
-        # Get message text
-        user_text = event.value.strip()
-
-        # Ignore empty messages
+        # Ignore empty messages (shouldn't happen, but be safe)
         if not user_text:
             return
-
-        # Clear input field
-        message_input.value = ""
 
         # Check if this is a slash command
         if user_text.startswith('/'):
