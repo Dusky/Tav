@@ -58,6 +58,7 @@ class CharacterLauncherApp(App):
         self.force_new = force_new
         self.selected_character: CharacterCard | None = None
         self.selected_char_path: Path | None = None
+        self.chat_info: tuple | None = None
 
     def compose(self) -> ComposeResult:
         """Compose the launcher."""
@@ -112,16 +113,17 @@ class CharacterLauncherApp(App):
             self.data_dir
         )
 
-        # Exit launcher and start chat
-        self.exit()
-        import asyncio
-        asyncio.run(start_chat(
+        # Store chat info for exit handler
+        self.chat_info = (
             self.selected_character,
             self.selected_char_path,
             chat_file_path,
             None,
             []
-        ))
+        )
+
+        # Exit launcher
+        self.exit()
 
     def action_continue_chat(self) -> None:
         """Continue the latest chat with selected character."""
@@ -150,16 +152,17 @@ class CharacterLauncherApp(App):
             metadata = None
             messages = []
 
-        # Exit launcher and start chat
-        self.exit()
-        import asyncio
-        asyncio.run(start_chat(
+        # Store chat info for exit handler
+        self.chat_info = (
             self.selected_character,
             self.selected_char_path,
             chat_file_path,
             metadata,
             messages
-        ))
+        )
+
+        # Exit launcher
+        self.exit()
 
 
 async def launch_character_selector(
@@ -177,3 +180,8 @@ async def launch_character_selector(
     """
     app = CharacterLauncherApp(data_dir, settings, force_new)
     await app.run_async()
+
+    # After app exits, check if we should launch chat
+    if app.chat_info:
+        character, char_path, chat_file_path, metadata, messages = app.chat_info
+        await start_chat(character, char_path, chat_file_path, metadata, messages)
