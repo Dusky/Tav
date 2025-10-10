@@ -31,6 +31,7 @@ from tavern_cli.ui.model_selector import ModelSelector
 from tavern_cli.ui.character_editor import CharacterEditor
 from tavern_cli.ui.api_manager import APIManagerScreen
 from tavern_cli.ui.prompt_manager import PromptManagerScreen
+from tavern_cli.ui.chat_history import ChatHistoryScreen
 from tavern_cli.api.model_cache import get_global_cache
 from tavern_cli.api.model_fetcher import ModelFetchError
 from tavern_cli.utils.commands import CommandRegistry, CommandContext
@@ -289,6 +290,7 @@ class ChatApp(App):
         Binding("f2", "api_manager", "API Manager", show=True),
         Binding("f3", "prompt_manager", "Prompt Manager", show=True),
         Binding("f4", "sampling_info", "Sampling", show=True),
+        Binding("f6", "chat_history", "Chat History", show=True),
     ]
 
     # Add command providers for Ctrl+P palette
@@ -991,6 +993,55 @@ class ChatApp(App):
         ]
 
         self.notify("\n".join(info_lines), severity="information", timeout=10.0)
+
+    async def action_chat_history(self) -> None:
+        """Show chat history browser."""
+        # Extract chat ID from current chat file path
+        current_chat_id = self.chat_file_path.stem
+
+        async def on_switch(chat_id: str, file_path: Path):
+            """Callback when switching to a different chat."""
+            await self._switch_chat(chat_id, file_path)
+
+        await self.push_screen(
+            ChatHistoryScreen(
+                character_name=self.character.data.name,
+                current_chat_id=current_chat_id,
+                data_directory=self.data_dir,
+                on_switch_callback=on_switch
+            )
+        )
+
+    async def _switch_chat(self, chat_id: str, file_path: Path) -> None:
+        """
+        Switch to a different chat session.
+
+        Args:
+            chat_id: ID of the chat to switch to
+            file_path: Path to the chat file
+        """
+        try:
+            # Load the new chat
+            metadata, messages = await chats.load_chat(file_path)
+
+            # Update state
+            self.chat_file_path = file_path
+            self.messages = messages
+            self.metadata = metadata
+
+            # Refresh the display
+            chat_display = self.query_one("#chat-display", ChatDisplay)
+            chat_display.messages = messages
+            chat_display.refresh_display()
+
+            # Update status bar
+            self._update_status_bar()
+            self._update_token_count()
+
+            self.notify(f"Switched to chat: {chat_id}", severity="information")
+
+        except Exception as e:
+            self.notify(f"Failed to switch chat: {e}", severity="error")
 
     async def show_model_selector(self) -> None:
         """
