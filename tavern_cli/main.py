@@ -23,20 +23,23 @@ from tavern_cli.models.character import CharacterCard
 from tavern_cli.ui.app import start_chat
 
 
-@click.group()
+@click.group(invoke_without_command=True)
+@click.pass_context
 @click.version_option(version="0.1.0")
-def cli() -> None:
+def cli(ctx) -> None:
     """
     Tav - Terminal-based AI roleplay chat.
 
     A keyboard-driven, distraction-free chat interface for AI roleplay
     using character cards and OpenAI-compatible APIs.
     """
-    pass
+    # If no command specified, run character selector
+    if ctx.invoked_subcommand is None:
+        ctx.invoke(select)
 
 
 @cli.command()
-@click.argument("character_name")
+@click.argument("character_name", required=False)
 @click.option(
     "--new",
     is_flag=True,
@@ -63,7 +66,7 @@ def cli() -> None:
     help="API endpoint URL (for compatible mode)"
 )
 def chat(
-    character_name: str,
+    character_name: Optional[str],
     new: bool,
     chat_id: Optional[str],
     provider: Optional[str],
@@ -76,8 +79,10 @@ def chat(
     CHARACTER_NAME can be either:
     - Name of a character in the characters directory (e.g., "alice")
     - Path to a character PNG file (e.g., "./my_character.png")
+    - Omitted to show character selector
 
     Examples:
+        tav chat                                # Show character selector
         tav chat alice                          # Chat with Alice (latest chat)
         tav chat alice --new                    # Start new chat with Alice
         tav chat ./character.png                # Chat with character from PNG file
@@ -88,6 +93,12 @@ def chat(
     # Load settings
     settings = config.load_settings()
     data_dir = settings.get_data_path()
+
+    # If no character specified, show selector
+    if not character_name:
+        from tavern_cli.ui.character_launcher import launch_character_selector
+        asyncio.run(launch_character_selector(data_dir, settings, new))
+        return
 
     # Override settings with CLI flags if provided
     if provider:
@@ -194,6 +205,26 @@ def chat(
         click.echo("\nFull traceback:", err=True)
         traceback.print_exc()
         sys.exit(1)
+
+
+@cli.command()
+def select() -> None:
+    """
+    Launch character selector interface.
+
+    Shows an interactive character selection screen where you can:
+    - Browse all available characters
+    - Start a new chat
+    - Continue the latest chat
+    - View character details
+
+    This is the default command when you run 'tav' with no arguments.
+    """
+    settings = config.load_settings()
+    data_dir = settings.get_data_path()
+
+    from tavern_cli.ui.character_launcher import launch_character_selector
+    asyncio.run(launch_character_selector(data_dir, settings, False))
 
 
 @cli.command()
