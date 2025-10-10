@@ -327,6 +327,7 @@ class ChatApp(App):
         self.chat_file_path = chat_file_path
         self.messages = initial_messages or []
         self.is_generating = False
+        self.messages_since_save = 0  # Track unsaved messages
 
         # Load settings
         self.settings = config.load_settings()
@@ -466,6 +467,9 @@ class ChatApp(App):
         message_input = self.query_one("#message-input", EnhancedInput)
         message_input.focus()
 
+        # Start autosave timer (every 60 seconds)
+        self.set_interval(60.0, self._autosave)
+
     async def on_enhanced_input_submitted(self, event: EnhancedInput.Submitted) -> None:
         """
         Handle user submitting a message.
@@ -503,6 +507,7 @@ class ChatApp(App):
 
         # Save user message
         await chats.save_message(self.chat_file_path, user_message)
+        self.messages_since_save += 1
 
         # Show typing indicator
         chat_display = self.query_one("#chat-display", ChatDisplay)
@@ -635,6 +640,7 @@ class ChatApp(App):
 
                 # Save to file
                 await chats.save_message(self.chat_file_path, char_message)
+                self.messages_since_save += 1
 
             # Hide typing indicator
             chat_display.hide_typing_indicator()
@@ -657,8 +663,13 @@ class ChatApp(App):
             chat_display = self.query_one("#chat-display", ChatDisplay)
             chat_display.hide_typing_indicator()
 
-            # TODO: Display error in UI properly
+            # Display error in UI
+            self.notify(f"Unexpected error: {e}", severity="error", timeout=5.0)
             print(f"Unexpected error: {e}")
+
+            # Print full traceback for debugging
+            import traceback
+            traceback.print_exc()
 
         finally:
             self.is_generating = False
@@ -686,9 +697,22 @@ class ChatApp(App):
                 self.messages
             )
 
+            # Reset unsaved message counter
+            self.messages_since_save = 0
+
         except Exception as e:
             # Log error but don't crash
             print(f"Failed to save chat: {e}")
+
+    async def _autosave(self) -> None:
+        """
+        Periodic autosave callback.
+
+        Saves chat state if there are unsaved messages.
+        """
+        if self.messages_since_save > 0:
+            await self._save_current_state()
+            # Don't notify for autosaves - they're automatic
 
     def _update_status_bar(self) -> None:
         """
