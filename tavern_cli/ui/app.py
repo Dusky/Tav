@@ -271,6 +271,9 @@ class ChatApp(App):
 
     #message-input {
         width: 1fr;
+        height: auto;
+        max-height: 10;
+        min-height: 3;
     }
 
     #status-bar {
